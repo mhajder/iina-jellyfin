@@ -46,9 +46,7 @@ function createAutoplayManager({
     const response = await http.get(
       `${serverBase}/Shows/${seriesId}/Episodes?${queryParams}&ApiKey=${encodeURIComponent(apiKey)}`,
       {
-        headers: buildJellyfinHeaders(apiKey, {
-          Accept: 'application/json',
-        }),
+        headers: buildJellyfinHeaders(apiKey, { Accept: 'application/json' }, serverBase),
       }
     );
 
@@ -176,7 +174,7 @@ function createAutoplayManager({
       const seasonsResponse = await http.get(
         `${serverBase}/Shows/${seriesId}/Seasons?ApiKey=${encodeURIComponent(apiKey)}`,
         {
-          headers: buildJellyfinHeaders(apiKey, { Accept: 'application/json' }),
+          headers: buildJellyfinHeaders(apiKey, { Accept: 'application/json' }, serverBase),
         }
       );
 

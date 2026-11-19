@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import vm from 'node:vm';
-import { runScript } from './helpers/load-commonjs.js';
+import { loadCommonJs, runScript } from './helpers/load-commonjs.js';
 import { sidebarT } from './helpers/i18n.js';
+
+const { deviceIdForServer } = loadCommonJs('src/lib/jellyfin-api.js');
 
 const AUTH_METHODS = 'src/ui/sidebar/lib/auth-server-methods.js';
 
@@ -228,6 +230,58 @@ test('a client identity without a device id is ignored', () => {
   assert.match(sidebar.buildAuthorizationHeader(), /DeviceId="device-2", Version="2\.0\.0"/);
 });
 
+// --- One device id per server address -------------------------------------
+
+const idIn = (header) => header.match(/DeviceId="([^"]+)"/)[1];
+
+test('the sidebar derives the same per-server device id as the plugin', () => {
+  const { sidebar } = createSidebar();
+  const urls = [
+    'https://jf.example.com',
+    'HTTPS://JF.example.com/',
+    'http://10.0.0.1:8096',
+    'https://jf.tailnet.example',
+    'https://host.example/jellyfin',
+    'jf.local:8096',
+  ];
+
+  for (const url of urls) {
+    assert.equal(sidebar.deviceIdForServer('device-1', url), deviceIdForServer('device-1', url));
+  }
+  assert.equal(sidebar.deviceIdForServer('device-1', ''), 'device-1');
+});
+
+test('requests use the device id of the connected server', () => {
+  const { sidebar } = createSidebar();
+  sidebar.currentServer = { url: 'https://jf.example.com', accessToken: 'tok' };
+
+  assert.equal(
+    idIn(sidebar.buildAuthorizationHeader('tok')),
+    deviceIdForServer('device-1', 'https://jf.example.com')
+  );
+});
+
+test('signing in to another address does not reuse the connected address device id', async () => {
+  const { sidebar, dom, requests } = createSidebar({
+    respond(method) {
+      if (method === 'GET') return { status: 200, data: { ServerName: 'Home' } };
+      return { status: 200, data: signedIn };
+    },
+  });
+  // Connected over the public address, now signing in over the LAN one:
+  // with one shared id Jellyfin would revoke the public address's token.
+  sidebar.currentServer = { url: 'https://jf.example.com', accessToken: 'public-token' };
+  fillLogin(dom, { server: 'http://10.0.0.1:8096' });
+
+  await sidebar.login();
+
+  const auth = requests.find((r) => r.url.endsWith('/Users/AuthenticateByName'));
+  assert.equal(
+    idIn(auth.options.headers.Authorization),
+    deviceIdForServer('device-1', 'http://10.0.0.1:8096')
+  );
+});
+
 // --- Server URL normalization ---------------------------------------------
 
 test('server URLs default to http and lose their trailing slash', () => {
@@ -275,7 +329,10 @@ test('password login posts the credentials and stores the new session', async ()
   assert.deepEqual(JSON.parse(auth.options.data), { Username: 'ann', Pw: ' secret ' });
   assert.equal(auth.options.headers['Content-Type'], 'application/json');
   assert.equal(auth.options.headers.Accept, 'application/json');
-  assert.match(auth.options.headers.Authorization, /^MediaBrowser .*DeviceId="device-1"/);
+  assert.match(
+    auth.options.headers.Authorization,
+    /^MediaBrowser .*DeviceId="device-1-[0-9a-f]{8}"/
+  );
   assert.doesNotMatch(auth.options.headers.Authorization, /Token=/);
 
   assert.deepEqual(messages('store-session'), [
@@ -460,7 +517,7 @@ test('Quick Connect shows the code and signs in once the request is approved', a
   const { sidebar, dom, intervals, requests, messages, calls } = await startQuickConnect(server);
 
   const initiate = requests.find((r) => r.url.endsWith('/QuickConnect/Initiate'));
-  assert.match(initiate.options.headers.Authorization, /DeviceId="device-1"/);
+  assert.match(initiate.options.headers.Authorization, /DeviceId="device-1-[0-9a-f]{8}"/);
   assert.doesNotMatch(initiate.options.headers.Authorization, /Token=/);
   assert.equal(dom.get('qcCode').textContent, '123456');
   assert.equal(dom.get('qcCodeSection').style.display, 'block');
@@ -494,6 +551,25 @@ test('Quick Connect shows the code and signs in once the request is approved', a
   assert.equal(dom.get('serverStatus').textContent, 'Connected as Ann');
   assert.equal(dom.get('loginSection').style.display, 'none');
   assert.ok(calls.includes('loadHomeTab'));
+});
+
+test('Quick Connect signs in with the device id of the server it signs in to', async () => {
+  const server = quickConnectServer();
+  const env = createSidebar({ respond: server.respond });
+  env.sidebar.currentServer = { url: 'http://10.0.0.1:8096', accessToken: 'lan-token' };
+  env.dom.get('loginSection').style.display = 'block';
+  env.dom.get('qcServerUrl').value = 'https://jf.example.com/';
+  await env.sidebar.startQuickConnect();
+  server.approve();
+  await env.intervals.tick();
+
+  // Jellyfin ties the token to the device that started Quick Connect, so both
+  // steps must carry the id of the server being signed in to.
+  const expected = deviceIdForServer('device-1', 'https://jf.example.com');
+  for (const route of ['/QuickConnect/Initiate', '/Users/AuthenticateWithQuickConnect']) {
+    const request = env.requests.find((r) => r.url.endsWith(route));
+    assert.equal(idIn(request.options.headers.Authorization), expected, route);
+  }
 });
 
 test('a Quick Connect check slower than the interval is not overlapped by the next one', async () => {

@@ -377,7 +377,7 @@ test('a server list from the plugin reconnects with the plugin device identity',
   for (const { init } of env.fetched) {
     assert.equal(init.method, 'GET');
     assert.equal(init.body, undefined);
-    assert.match(init.headers.Authorization, /DeviceId="device-1", Version="1\.2\.3"/);
+    assert.match(init.headers.Authorization, /DeviceId="device-1-[0-9a-f]{8}", Version="1\.2\.3"/);
     assert.match(init.headers.Authorization, /Token="saved-token-value"/);
   }
   assert.equal(env.sidebar.currentUser.Name, 'Ann');

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { loadCommonJs } from './helpers/load-commonjs.js';
 
-const { createJellyfinApi } = loadCommonJs('src/lib/jellyfin-api.js');
+const { createJellyfinApi, deviceIdForServer } = loadCommonJs('src/lib/jellyfin-api.js');
 
 function createApi({ response, prefs = {} } = {}) {
   const requests = [];
@@ -53,6 +53,43 @@ test('the client identity matches the Authorization header', () => {
     header,
     `MediaBrowser Client="IINA Jellyfin Plugin", Device="IINA", DeviceId="device-1", Version="${identity.version}", Token="token"`
   );
+});
+
+test('each server address gets its own stable device id', () => {
+  const { api } = createApi({ prefs: { jellyfin_device_id: 'device-1' } });
+  const deviceIdFor = (serverUrl) =>
+    api.buildJellyfinHeaders('t', {}, serverUrl).Authorization.match(/DeviceId="([^"]+)"/)[1];
+
+  const lan = deviceIdFor('http://10.0.0.1:8096');
+  const vpn = deviceIdFor('https://jf.tailnet.example');
+  const pub = deviceIdFor('https://jf.example.com');
+
+  assert.match(lan, /^device-1-[0-9a-f]{8}$/);
+  assert.equal(new Set([lan, vpn, pub]).size, 3);
+  // Spellings isSameJellyfinServer treats as one server share one id.
+  assert.equal(deviceIdFor('HTTP://JF.example.com/'), pub);
+  assert.equal(deviceIdFor('https://jf.example.com/?x=1'), pub);
+  // Servers behind two subpaths of one host stay apart.
+  assert.notEqual(deviceIdFor('https://jf.example.com/a'), deviceIdFor('https://jf.example.com/b'));
+  // Requests that name no server keep the install's own id.
+  assert.match(api.buildJellyfinHeaders('t').Authorization, /DeviceId="device-1"/);
+  assert.equal(api.getClientIdentity().deviceId, 'device-1');
+});
+
+test('Jellyfin API requests carry the device id of the server they go to', async () => {
+  const { api, requests } = createApi({
+    prefs: { jellyfin_device_id: 'device-1' },
+    response: { statusCode: 200, data: {} },
+  });
+
+  await api.fetchPlaybackInfo('https://jf.example.com', ITEM, 'K');
+  await api.fetchItemMetadata('http://10.0.0.1:8096', ITEM, 'K');
+
+  const ids = requests.map((r) => r.options.headers.Authorization.match(/DeviceId="([^"]+)"/)[1]);
+  assert.deepEqual(ids, [
+    deviceIdForServer('device-1', 'https://jf.example.com'),
+    deviceIdForServer('device-1', 'http://10.0.0.1:8096'),
+  ]);
 });
 
 test('headers without a token leave it out and keep the extra headers', () => {
