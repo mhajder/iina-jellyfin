@@ -43,48 +43,31 @@ test('a create-player message opens the URL in a new player with plugins enabled
   assert.match(created[0].label, /^jellyfin-\d+$/);
 });
 
-test('the requesting player is told which player was created', () => {
-  const { handlers, posted } = loadGlobalEntry();
-  handlers['create-player']({ url: 'https://jf/Videos/1/stream', title: 'Movie' }, 'player-1');
-
-  assert.deepEqual(posted, [
-    {
-      player: 'player-1',
-      name: 'player-created',
-      data: { playerId: 7, title: 'Movie', url: 'https://jf/Videos/1/stream' },
-    },
-  ]);
-});
-
-test('without a requesting player the new player still opens and nothing is posted', () => {
+test('nothing is posted back to the requesting player', () => {
+  // IINA delivers global messages synchronously, so a reply would re-enter the
+  // requesting player's JavaScriptCore VM and crash IINA later in GC.
   const { handlers, posted, created } = loadGlobalEntry();
-  handlers['create-player']({ url: 'https://jf/Videos/1/stream', title: 'Movie' });
+  handlers['create-player']({ url: 'https://jf/Videos/1/stream', title: 'Movie' }, 'player-1');
 
   assert.equal(created.length, 1);
   assert.deepEqual(posted, []);
 });
 
-test('a failure to create the player is reported back to the requesting player', () => {
+test('a failure to create the player is logged, not thrown or posted back', () => {
   const { handlers, posted } = loadGlobalEntry({
     createPlayerInstance() {
       throw new Error('no window');
     },
   });
-  handlers['create-player']({ url: 'https://jf/Videos/1/stream', title: 'Movie' }, 'player-1');
-
-  assert.deepEqual(posted, [
-    {
-      player: 'player-1',
-      name: 'player-creation-failed',
-      data: { error: 'Error: no window', url: 'https://jf/Videos/1/stream', title: 'Movie' },
-    },
-  ]);
+  assert.doesNotThrow(() =>
+    handlers['create-player']({ url: 'https://jf/Videos/1/stream', title: 'Movie' }, 'player-1')
+  );
+  assert.deepEqual(posted, []);
 });
 
-test('a create-player message without data is reported as a failure, not thrown', () => {
-  const { handlers, posted } = loadGlobalEntry();
+test('a create-player message without data does not throw', () => {
+  const { handlers, posted, created } = loadGlobalEntry();
   assert.doesNotThrow(() => handlers['create-player'](undefined, 'player-1'));
-  assert.equal(posted.length, 1);
-  assert.equal(posted[0].name, 'player-creation-failed');
-  assert.equal(posted[0].data.url, undefined);
+  assert.deepEqual(created, []);
+  assert.deepEqual(posted, []);
 });

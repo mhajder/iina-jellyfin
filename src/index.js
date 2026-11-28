@@ -596,31 +596,6 @@ function switchVersion(version) {
   );
 }
 
-// Replies from the global entry are registered once at load. IINA has no off(),
-// and the reply can arrive at any time, so a per-request listener isn't possible.
-if (typeof global !== 'undefined' && global.onMessage) {
-  global.onMessage('player-created', (data) => {
-    debugLog('New player instance created', {
-      playerId: data?.playerId,
-      title: data?.title,
-      url: data?.url,
-    });
-    if (data?.title) {
-      core.osd(`Opened in new window: ${data.title}`);
-    }
-  });
-
-  global.onMessage('player-creation-failed', (data) => {
-    debugLog('Failed to create new player instance: ' + data?.error);
-    core.osd('Failed to open new window - opening in current window');
-    // Fall back to the current window exactly as if that had been chosen:
-    // clear what is queued, guard the stop report and keep the title.
-    if (data?.url) {
-      openInCurrentWindow(data.url, data.title || null);
-    }
-  });
-}
-
 /**
  * Open media in a new IINA instance
  */

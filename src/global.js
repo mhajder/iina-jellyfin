@@ -13,8 +13,13 @@ const debugLog = createDebugLogger(preferences, console);
 
 debugLog('Jellyfin Plugin Global Entry loaded');
 
-// Listen for messages from main entries to create new instances
-global.onMessage('create-player', (data, player) => {
+// Listen for messages from main entries to create new instances.
+// Nothing is posted back to the requesting player. IINA delivers global
+// messages synchronously, so a reply from here would re-enter that player's
+// JavaScriptCore VM while it is still inside global.postMessage. The reply
+// listener then can't resolve its own globals, and the strings it leaves
+// behind crash IINA later during garbage collection.
+global.onMessage('create-player', (data) => {
   debugLog('Global entry received create-player message', {
     hasData: !!data,
     url: data?.url,
@@ -36,27 +41,8 @@ global.onMessage('create-player', (data, player) => {
     });
 
     debugLog(`Created new player instance ${playerId} for: ${title}`);
-
-    // Send confirmation back to the requesting player
-    if (player) {
-      global.postMessage(player, 'player-created', {
-        playerId: playerId,
-        title: title,
-        url: url,
-      });
-    }
   } catch (error) {
     debugLog('Error creating player instance: ' + error);
-
-    // Send error back to requesting player
-    if (player) {
-      global.postMessage(player, 'player-creation-failed', {
-        error: error.toString(),
-        url: data?.url,
-        // The requester falls back to its own window and needs the title.
-        title: data?.title,
-      });
-    }
   }
 });
 
