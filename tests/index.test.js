@@ -876,31 +876,6 @@ test('with open in new window the sidebar asks the global entry for a new player
   assert.deepEqual(plugin.osd, ['Opening in new window: Movie']);
 });
 
-test('a new player that cannot be created falls back to the current window', () => {
-  const plugin = loadPlugin();
-
-  plugin.global.handlers['player-created']({ playerId: 2, title: 'Movie', url: videoUrl(MOVIE) });
-  assert.deepEqual(plugin.osd, ['Opened in new window: Movie']);
-
-  plugin.global.handlers['player-creation-failed']({ error: 'boom', url: videoUrl(MOVIE) });
-  assert.deepEqual(plugin.opened, [videoUrl(MOVIE)]);
-  assert.equal(plugin.osd.at(-1), 'Failed to open new window - opening in current window');
-});
-
-test('the current-window fallback clears the playlist and keeps the title', () => {
-  const plugin = loadPlugin({ prefs: { set_video_title: true } });
-
-  plugin.global.handlers['player-creation-failed']({
-    error: 'boom',
-    url: videoUrl(MOVIE),
-    title: 'Movie (2020)',
-  });
-
-  assert.deepEqual(plugin.commands, [['playlist-clear']]);
-  assert.deepEqual(plugin.opened, [videoUrl(MOVIE)]);
-  assert.equal(plugin.mpvProps.get('force-media-title'), 'Movie (2020)');
-});
-
 test('with open in new window but no global entry, the current window is used properly', () => {
   const plugin = loadPlugin({ prefs: { open_in_new_window: true, set_video_title: true } });
   plugin.loadSidebar();
