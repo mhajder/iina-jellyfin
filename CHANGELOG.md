@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.9.2](https://github.com/mhajder/iina-jellyfin/compare/v0.9.1...v0.9.2) (2026-11-29)
+
+
+### 🐛 Bug Fixes
+
+* stop IINA crashing after opening media in a new window ([#150](https://github.com/mhajder/iina-jellyfin/issues/150)) ([d39c64f](https://github.com/mhajder/iina-jellyfin/commit/d39c64f14918dc3c14f90d88de6564524bc771d2))
+
 ## [0.9.1](https://github.com/mhajder/iina-jellyfin/compare/v0.9.0...v0.9.1) (2026-11-15)
 
 
