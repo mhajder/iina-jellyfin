@@ -56,6 +56,8 @@
     'Links, die auf anderem Weg in IINA geöffnet werden (URL öffnen, eine Browsererweiterung, Syncplay), werden genauso behandelt, wenn sie auf einen Jellyfin-Eintrag verweisen und einen API-Schlüssel enthalten, zum Beispiel:',
   'help.links.2':
     'Server hinter einem Reverse-Proxy-Pfad, etwa <code>https://example.com/jellyfin</code>, funktionieren ebenfalls.',
+  'help.links.3':
+    'Auch Links auf Jellyfin-Webseiten funktionieren, etwa <code>https://server/web/#/details?id={ItemId}</code> aus der Adressleiste von Jellyfin, für einen Server, bei dem du im Jellyfin-Browser angemeldet bist. Ein Film, eine Episode oder ein Titel wird abgespielt; eine Playlist, ein Album oder eine Staffel spielt alle Einträge der Reihe nach; eine Serie spielt ihre nächste Episode.',
   'help.troubleshooting.title': 'Fehlerbehebung',
   'help.troubleshooting.1': 'Es wurden keine Untertitel heruntergeladen',
   'help.troubleshooting.2':

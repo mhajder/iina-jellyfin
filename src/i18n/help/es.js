@@ -58,6 +58,8 @@
     'Los enlaces abiertos en IINA de otra forma (Abrir URL, una extensión del navegador, Syncplay) reciben el mismo tratamiento si apuntan a un elemento de Jellyfin e incluyen una clave API, por ejemplo:',
   'help.links.2':
     'También funcionan los servidores tras una ruta de proxy inverso, como <code>https://example.com/jellyfin</code>.',
+  'help.links.3':
+    'También funcionan los enlaces a páginas de Jellyfin, como <code>https://server/web/#/details?id={ItemId}</code> de la barra de direcciones de Jellyfin, para un servidor en el que hayas iniciado sesión en el navegador de Jellyfin. Una película, episodio o canción se reproduce; una lista de reproducción, álbum o temporada reproduce todos sus elementos en orden; una serie reproduce su siguiente episodio.',
   'help.troubleshooting.title': 'Solución de problemas',
   'help.troubleshooting.1': 'No se han descargado subtítulos',
   'help.troubleshooting.2':

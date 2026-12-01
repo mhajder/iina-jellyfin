@@ -80,6 +80,10 @@ The plugin automatically detects and downloads subtitles when you open Jellyfin 
 3. Subtitles will be downloaded automatically based on your language preferences
 4. Manually download subtitles anytime using: Plugin → "Download Jellyfin Subtitles"
 
+### Opening Jellyfin Web Links
+
+Links to Jellyfin web pages, such as `https://server/web/#/details?id={ItemId}` copied from Jellyfin's address bar or made by "Open in Jellyfin", play when opened with File → Open URL, for servers you are signed in to in the Jellyfin browser. A movie, episode or song plays; a playlist, album or season plays all its items in order; a series plays its next episode.
+
 ### Using the Jellyfin Browser Sidebar
 
 Open the browser sidebar using: View menu → "Show Jellyfin Browser" or press `Cmd+Shift+J`

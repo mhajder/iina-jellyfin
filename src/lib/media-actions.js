@@ -1123,4 +1123,5 @@ function createMediaActionsManager({
 module.exports = {
   createMediaActionsManager,
   mediaTitleOption,
+  titleFromMetadata,
 };

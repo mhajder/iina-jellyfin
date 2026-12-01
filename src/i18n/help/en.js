@@ -57,6 +57,8 @@
     'Links opened in IINA some other way (Open URL, a browser extension, Syncplay) get the same handling when they point at a Jellyfin item and carry an API key, for example:',
   'help.links.2':
     'Servers behind a reverse-proxy path, such as <code>https://example.com/jellyfin</code>, work too.',
+  'help.links.3':
+    "Jellyfin web page links work too, such as <code>https://server/web/#/details?id={ItemId}</code> from Jellyfin's address bar, for a server you are signed in to in the Jellyfin Browser. A movie, episode or song plays; a playlist, album or season plays all its items in order; a series plays its next episode.",
   'help.troubleshooting.title': 'Troubleshooting',
   'help.troubleshooting.1': 'No subtitles were downloaded',
   'help.troubleshooting.2':

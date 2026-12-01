@@ -962,6 +962,277 @@ test('the on_load hook lets the file load when the title lookup fails', async ()
   assert.equal(plugin.mpvProps.get('force-media-title'), undefined);
 });
 
+// Jellyfin web page links
+
+const webLink = (itemId) => `${SERVER}/web/#/details?id=${itemId}&serverId=srv`;
+const accountStream = (route, itemId) =>
+  `${SERVER}/${route}/${itemId}/stream?static=true&ApiKey=accounttoken`;
+
+async function loadWebLink(plugin, url) {
+  plugin.mpvProps.set('stream-open-filename', url);
+  let released = false;
+  await plugin.hooks.on_load(() => {
+    released = true;
+  });
+  assert.ok(released, 'the load continues');
+}
+
+test('a web link to a movie plays its stream with its title, and is tracked as it', async () => {
+  const plugin = loadPlugin({
+    prefs: {
+      set_video_title: true,
+      sync_playback_progress: true,
+      ...withServers([signedInServer()]),
+    },
+  });
+
+  await loadWebLink(plugin, webLink(MOVIE));
+
+  assert.equal(plugin.mpvProps.get('stream-open-filename'), accountStream('Videos', MOVIE));
+  assert.equal(plugin.mpvProps.get('force-media-title'), 'Movie (2020)');
+  assert.ok(plugin.osd.includes('Opening: Movie (2020)'));
+  assert.equal(
+    plugin.gets.filter((url) => url.includes(`/Items/${MOVIE}?`)).length,
+    1,
+    'the title comes from the link lookup, not a second request'
+  );
+
+  // IINA still names the link once the stream has loaded.
+  await playTracked(plugin, webLink(MOVIE));
+
+  const [start] = plugin.postsTo('/Sessions/Playing');
+  assert.equal(start.data.ItemId, MOVIE);
+  assert.ok(start.url.includes('accounttoken'));
+});
+
+test('a web link reported percent-encoded once loaded is still tracked and resumed as its item', async () => {
+  const plugin = loadPlugin({
+    prefs: { sync_playback_progress: true, ...withServers([signedInServer()]) },
+    respond: (url) =>
+      url.includes(`/Items/${MOVIE}?`)
+        ? {
+            statusCode: 200,
+            data: {
+              Id: MOVIE,
+              Type: 'Movie',
+              Name: 'Movie',
+              RunTimeTicks: 3600 * 10000000,
+              UserData: { PlaybackPositionTicks: 1200 * 10000000 },
+            },
+          }
+        : defaultRespond(url),
+  });
+  const link = `${SERVER}/web/#/details?id=${MOVIE}&context=home&serverId=srv`;
+
+  await loadWebLink(plugin, link);
+  assert.equal(plugin.mpvProps.get('stream-open-filename'), accountStream('Videos', MOVIE));
+
+  // IINA hands file-loaded its percent-encoded copy of the link, "#" as %23.
+  await playTracked(plugin, link.replace('#', '%23'));
+  plugin.runTimers();
+  await flush();
+
+  const [start] = plugin.postsTo('/Sessions/Playing');
+  assert.equal(start.data.ItemId, MOVIE);
+  assert.deepEqual(plugin.seeks, [1200], 'resumes at the Jellyfin position');
+});
+
+test('a web link to a playlist plays its first item and queues the rest once it loads', async () => {
+  const plugin = loadPlugin({
+    prefs: { set_video_title: true, ...withServers([signedInServer()]) },
+    respond: (url) => {
+      if (url.includes(`/Items/${MOVIE}?`)) {
+        return { statusCode: 200, data: { Id: MOVIE, Type: 'Playlist', Name: 'Mix' } };
+      }
+      if (url.includes(`/Playlists/${MOVIE}/Items?`)) {
+        return {
+          statusCode: 200,
+          data: {
+            Items: [
+              { Id: OTHER, Type: 'Movie', Name: 'First' },
+              { Id: TRACK_2, Type: 'Audio', Name: 'Second' },
+            ],
+            TotalRecordCount: 2,
+          },
+        };
+      }
+      return defaultRespond(url);
+    },
+  });
+
+  await loadWebLink(plugin, webLink(MOVIE));
+  assert.equal(plugin.mpvProps.get('stream-open-filename'), accountStream('Videos', OTHER));
+  assert.ok(plugin.osd.includes('Playing 2 items, starting with: First'));
+  assert.equal(plugin.commands.filter(([name]) => name === 'loadfile').length, 0);
+
+  // Other entries may follow the link: the rest goes right behind it.
+  plugin.mpvProps.set('playlist-pos', 2);
+  plugin.emit('iina.file-loaded', webLink(MOVIE));
+  await flush();
+
+  const appended = plugin.commands.filter(([name]) => name === 'loadfile');
+  assert.equal(appended.length, 1);
+  assert.deepEqual(appended[0].slice(1, 4), [accountStream('Audio', TRACK_2), 'insert-at', '3']);
+});
+
+test('replaying a playlist link does not queue its items a second time', async () => {
+  const plugin = loadPlugin({
+    prefs: withServers([signedInServer()]),
+    respond: (url) => {
+      if (url.includes(`/Items/${MOVIE}?`)) {
+        return { statusCode: 200, data: { Id: MOVIE, Type: 'Playlist', Name: 'Mix' } };
+      }
+      if (url.includes(`/Playlists/${MOVIE}/Items?`)) {
+        return {
+          statusCode: 200,
+          data: {
+            Items: [
+              { Id: OTHER, Type: 'Movie', Name: 'First' },
+              { Id: TRACK_2, Type: 'Audio', Name: 'Second' },
+            ],
+            TotalRecordCount: 2,
+          },
+        };
+      }
+      return defaultRespond(url);
+    },
+  });
+  // Previous, or a looping playlist, comes back to the link with the rest of
+  // the playlist still queued right behind it.
+  plugin.mpvProps.set('playlist-pos', 0);
+  plugin.mpvProps.set('playlist/1/filename', accountStream('Audio', TRACK_2));
+
+  await loadWebLink(plugin, webLink(MOVIE));
+  plugin.emit('iina.file-loaded', webLink(MOVIE));
+  await flush();
+
+  assert.equal(plugin.mpvProps.get('stream-open-filename'), accountStream('Videos', OTHER));
+  assert.equal(plugin.commands.filter(([name]) => name === 'loadfile').length, 0);
+});
+
+test("a loaded web link IINA reports in a form it cannot read is found by mpv's path", async () => {
+  const plugin = loadPlugin({
+    prefs: { sync_playback_progress: true, ...withServers([signedInServer()]) },
+  });
+  await loadWebLink(plugin, webLink(MOVIE));
+  plugin.mpvProps.set('path', webLink(MOVIE));
+
+  // Encoded past what the link parser reads back ("/" as %2F).
+  await playTracked(plugin, `${SERVER}/web/%23%2Fdetails%3Fid=${MOVIE}`);
+
+  const [start] = plugin.postsTo('/Sessions/Playing');
+  assert.equal(start.data.ItemId, MOVIE);
+});
+
+test('a file that is no web link is not swapped for the last stream', async () => {
+  const plugin = loadPlugin({ prefs: { sync_playback_progress: true } });
+  // Left over from a web link loaded earlier.
+  plugin.mpvProps.set('stream-open-filename', accountStream('Videos', OTHER));
+  plugin.mpvProps.set('path', videoUrl(MOVIE));
+
+  await playTracked(plugin, videoUrl(MOVIE));
+
+  const [start] = plugin.postsTo('/Sessions/Playing');
+  assert.equal(start.data.ItemId, MOVIE);
+});
+
+test('a web link to a server not signed in to loads as it is, with a message', async () => {
+  const plugin = loadPlugin({ prefs: { set_video_title: true } });
+
+  await loadWebLink(plugin, webLink(MOVIE));
+
+  assert.equal(plugin.mpvProps.get('stream-open-filename'), webLink(MOVIE));
+  assert.deepEqual(plugin.osd, [
+    'Sign in to this server in the Jellyfin Browser to open its links',
+  ]);
+  assert.equal(plugin.gets.length, 0);
+});
+
+test('a web link whose item cannot be read loads as it is, with a message', async () => {
+  const plugin = loadPlugin({
+    prefs: withServers([signedInServer()]),
+    respond: () => ({ statusCode: 404, data: null }),
+  });
+
+  await loadWebLink(plugin, webLink(MOVIE));
+
+  assert.equal(plugin.mpvProps.get('stream-open-filename'), webLink(MOVIE));
+  assert.deepEqual(plugin.osd, ['Could not open the Jellyfin link']);
+});
+
+test("a web link to an item keeps IINA's resume point; one to a series does not", async () => {
+  const movie = loadPlugin({ prefs: withServers([signedInServer()]) });
+  await loadWebLink(movie, webLink(MOVIE));
+  assert.equal(movie.mpvProps.get('stream-open-filename'), accountStream('Videos', MOVIE));
+  assert.equal(movie.mpvProps.get('file-local-options/start'), undefined);
+
+  // The series' next episode changes between openings, so IINA's resume
+  // point for the link is not that episode's.
+  const series = loadPlugin({
+    prefs: withServers([signedInServer()]),
+    respond: (url) => {
+      if (url.includes(`/Items/${MOVIE}?`)) {
+        return { statusCode: 200, data: { Id: MOVIE, Type: 'Series', Name: 'Show' } };
+      }
+      if (url.includes('/Shows/NextUp?')) {
+        return {
+          statusCode: 200,
+          data: { Items: [{ Id: OTHER, Type: 'Episode', Name: 'Next', SeriesName: 'Show' }] },
+        };
+      }
+      return defaultRespond(url);
+    },
+  });
+  await loadWebLink(series, webLink(MOVIE));
+  assert.equal(series.mpvProps.get('stream-open-filename'), accountStream('Videos', OTHER));
+  assert.equal(series.mpvProps.get('file-local-options/start'), '0');
+});
+
+test('a web link that does not resolve in time loads as it is, with a message', async () => {
+  const plugin = loadPlugin({
+    prefs: withServers([signedInServer()]),
+    // The server takes the request and never answers.
+    respond: (url) =>
+      url.includes(`/Items/${MOVIE}?`) ? new Promise(() => {}) : defaultRespond(url),
+  });
+  plugin.mpvProps.set('stream-open-filename', webLink(MOVIE));
+  let released = false;
+  const hook = plugin.hooks.on_load(() => {
+    released = true;
+  });
+  await flush();
+  assert.equal(released, false, 'the load waits for the link at first');
+
+  plugin.runTimers();
+  await hook;
+
+  assert.ok(released);
+  assert.equal(plugin.mpvProps.get('stream-open-filename'), webLink(MOVIE));
+  assert.deepEqual(plugin.osd, ['Could not open the Jellyfin link']);
+});
+
+test('a web link is left alone when another file was asked for while it resolved', async () => {
+  let release;
+  const plugin = loadPlugin({
+    prefs: withServers([signedInServer()]),
+    respond: (url) =>
+      url.includes(`/Items/${MOVIE}?`)
+        ? new Promise((resolve) => {
+            release = () => resolve(defaultRespond(url));
+          })
+        : defaultRespond(url),
+  });
+  plugin.mpvProps.set('stream-open-filename', webLink(MOVIE));
+  const hook = plugin.hooks.on_load(() => {});
+  await flush();
+
+  plugin.mpvProps.set('stream-open-filename', videoUrl(OTHER));
+  release();
+  await hook;
+
+  assert.equal(plugin.mpvProps.get('stream-open-filename'), videoUrl(OTHER));
+});
+
 // Sidebar
 
 test('the sidebar gets the client identity, servers and session once the window loads', () => {
@@ -1777,6 +2048,19 @@ test("segments replace the file's chapters before IINA reads the chapter list", 
     { title: 'Intro', time: 10 },
     { title: 'Intro end', time: 60 },
   ]);
+});
+
+test('the segments of a web link are those of the stream it was swapped for', async () => {
+  const plugin = loadPlugin({ prefs: CHAPTER_PREFS, respond: introSegments });
+  preloadFile(plugin, webLink(MOVIE));
+  plugin.mpvProps.set('stream-open-filename', accountStream('Videos', MOVIE));
+
+  await plugin.hooks.on_preloaded(() => {});
+
+  const [segments] = plugin.gets.filter((url) => url.includes('/MediaSegments/'));
+  assert.ok(segments.includes(`/MediaSegments/${MOVIE}?`));
+  assert.ok(segments.includes('ApiKey=accounttoken'));
+  assert.equal(JSON.parse(JSON.stringify(plugin.mpvProps.get('chapter-list'))).length, 3);
 });
 
 test('the skip button reuses the segments fetched for the chapters', async () => {

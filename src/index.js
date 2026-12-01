@@ -9,7 +9,12 @@ const { createJellyfinApi, isSameJellyfinServer } = require('./lib/jellyfin-api.
 const { createServerSessionStore } = require('./lib/server-session-store.js');
 const { createPlaybackTrackingManager } = require('./lib/playback-tracking.js');
 const { createAutoplayManager } = require('./lib/autoplay-manager.js');
-const { createMediaActionsManager, mediaTitleOption } = require('./lib/media-actions.js');
+const {
+  createMediaActionsManager,
+  mediaTitleOption,
+  titleFromMetadata,
+} = require('./lib/media-actions.js');
+const { createWebLinkResolver, parseJellyfinWebLink } = require('./lib/web-links.js');
 const { createMediaSegmentsManager, segmentChapters } = require('./lib/media-segments.js');
 const {
   withMediaSourceId,
@@ -195,6 +200,31 @@ const {
 });
 
 debugLog('Jellyfin Subtitles Plugin loaded');
+
+// Plays Jellyfin web page links (…/web/#/details?id=…) opened in IINA.
+const webLinks = createWebLinkResolver({
+  http,
+  buildJellyfinHeaders,
+  fetchItemMetadata: fetchItemMetadataUncached,
+  loadStoredServers,
+  getActiveServerId,
+  isSameJellyfinServer,
+  titleFromMetadata,
+  log: debugLog,
+});
+
+/**
+ * The URL that really plays. A Jellyfin web link is swapped for its stream
+ * before loading, but IINA and mpv's path still name the link; the stream
+ * is what tracking, subtitles, autoplay and segments need.
+ */
+function playableUrl(url) {
+  // IINA hands plugins its own percent-encoded copy of the URL, where the
+  // link's "#" can read as %23, so mpv's path is asked as well.
+  if (!parseJellyfinWebLink(url) && !parseJellyfinWebLink(mpv.getString('path'))) return url;
+  const stream = mpv.getString('stream-open-filename');
+  return stream && !parseJellyfinWebLink(stream) ? stream : url;
+}
 
 const {
   startPlaybackTracking,
@@ -383,7 +413,8 @@ function reportingTarget(jellyfinInfo) {
 /**
  * Handle file loaded event
  */
-function onFileLoaded(fileUrl) {
+function onFileLoaded(loadedUrl) {
+  const fileUrl = playableUrl(loadedUrl);
   debugLog(`File loaded: ${fileUrl}`);
 
   // The previous file's skip button must not stay up on this one.
@@ -1030,7 +1061,8 @@ let pendingPlaylistQueue = null;
 const PENDING_QUEUE_TTL_MS = 60000;
 
 /**
- * Append the items held back by handlePlayMediaList. Called once the first item
+ * Append the items held back by handlePlayMediaList or a Jellyfin web link.
+ * Called once the first item
  * of the list has actually loaded, so mpv's replacing load cannot discard them.
  */
 function flushPendingPlaylistQueue(fileUrl) {
@@ -1038,7 +1070,7 @@ function flushPendingPlaylistQueue(fileUrl) {
     return;
   }
 
-  const { items, at, itemId } = pendingPlaylistQueue;
+  const { items, at, itemId, afterCurrent } = pendingPlaylistQueue;
   pendingPlaylistQueue = null;
 
   if (Date.now() - at > PENDING_QUEUE_TTL_MS) {
@@ -1057,12 +1089,23 @@ function flushPendingPlaylistQueue(fileUrl) {
   // title instead of showing a raw URL in the playlist. One failing entry must
   // not drop the rest of the list.
   const setTitles = preferences.get('set_video_title');
+  // A web link can sit anywhere in the playlist, so its items go right behind
+  // it rather than after whatever follows it.
+  let insertAt = null;
+  if (afterCurrent) {
+    const position = Number(mpv.getNumber('playlist-pos'));
+    if (Number.isFinite(position) && position >= 0) insertAt = position + 1;
+  }
   let appended = 0;
   for (const item of items) {
     try {
-      const args = [item.streamUrl, 'append'];
+      const args =
+        insertAt === null
+          ? [item.streamUrl, 'append']
+          : [item.streamUrl, 'insert-at', String(insertAt + appended)];
       if (item.title && setTitles) {
-        args.push('-1', mediaTitleOption(item.title));
+        if (insertAt === null) args.push('-1');
+        args.push(mediaTitleOption(item.title));
       }
       mpv.command('loadfile', args);
       appended++;
@@ -1159,18 +1202,88 @@ function handlePlayMedia(message) {
   }
 }
 
+// How long a load waits for a Jellyfin web link to resolve. A playlist takes
+// one request per 100 items, but a stalled server must not hold the player.
+const WEB_LINK_RESOLVE_TIMEOUT_MS = 15000;
+
+/**
+ * Swap a Jellyfin web link about to load for the stream of what it shows, and
+ * hold the rest of a playlist, album or season until that has loaded. Returns
+ * the entry now loading ({ streamUrl, isLinkedItem, ... }), or null when the
+ * URL is no web link or cannot be opened in time (it then loads as it is, and
+ * fails as before).
+ */
+async function openWebLink(url) {
+  if (!parseJellyfinWebLink(url)) return null;
+  let items;
+  try {
+    const resolved = await withinTime(
+      webLinks.resolve(url).then((result) => ({ result })),
+      WEB_LINK_RESOLVE_TIMEOUT_MS
+    );
+    if (!resolved) {
+      debugLog(`Jellyfin link not resolved within ${WEB_LINK_RESOLVE_TIMEOUT_MS}ms: ${url}`);
+      core.osd(t('osd.webLinkFailed'));
+      return null;
+    }
+    items = resolved.result;
+  } catch (error) {
+    debugLog(`Jellyfin link not opened (${error.code || 'error'}): ${error.message}`);
+    core.osd(t(error.code === 'noServer' ? 'osd.webLinkNoServer' : 'osd.webLinkFailed'));
+    return null;
+  }
+  if (!items) return null;
+  // Another file was asked for while the link resolved.
+  if (mpv.getString('stream-open-filename') !== url) return null;
+
+  const [first, ...rest] = items;
+  debugLog(`Opening Jellyfin link as ${items.length} item(s), starting with ${first.itemId}`);
+  clearQueuedFlag();
+  // Replaying the link (Previous, a looping playlist) finds the rest already
+  // queued right behind it, and must not append it a second time.
+  const nextEntry = mpv.getString(`playlist/${mpv.getNumber('playlist-pos') + 1}/filename`);
+  const alreadyQueued = Boolean(rest.length && nextEntry && nextEntry === rest[0].streamUrl);
+  pendingPlaylistQueue =
+    rest.length && !alreadyQueued
+      ? { items: rest, at: Date.now(), itemId: first.itemId, afterCurrent: true }
+      : null;
+  if (first.title) setTitleForNextItem(first.title, first.streamUrl);
+  mpv.set('stream-open-filename', first.streamUrl);
+  core.osd(
+    rest.length
+      ? t('osd.playingItems', { count: items.length, title: first.title || first.itemId })
+      : t('osd.opening', { title: first.title || first.itemId })
+  );
+  return first;
+}
+
 // Event handlers
 event.on('iina.file-loaded', onFileLoaded);
 
 // Holds the load until the Jellyfin title is set, so the playlist entry gets
 // it too. IINA only waits for next() when the callback is an async function.
 mpv.addHook('on_load', 50, async (next) => {
-  const url = mpv.getString('stream-open-filename');
+  let url = mpv.getString('stream-open-filename');
+  let webLinkEntry = null;
+  try {
+    webLinkEntry = await openWebLink(url);
+    if (webLinkEntry) url = webLinkEntry.streamUrl;
+  } catch (error) {
+    debugLog(`Could not open the Jellyfin link: ${error.message}`);
+  }
   try {
     // A per-file start set here applies before mpv opens the file, and wins
     // over IINA's own resume point, which mpv has already read by now.
     const start = versionSwitch.startPositionFor(parseJellyfinUrl(url));
-    if (start !== null) mpv.set('file-local-options/start', String(start));
+    if (start !== null) {
+      mpv.set('file-local-options/start', String(start));
+    } else if (webLinkEntry && !webLinkEntry.isLinkedItem) {
+      // IINA's resume point is keyed to the link, not to the item it now
+      // resolves to: a series' next episode, or a playlist's first item, can
+      // change between openings, so it must not apply. A link to the item
+      // itself keeps it, which is all the resume there is with sync off.
+      mpv.set('file-local-options/start', '0');
+    }
   } catch (error) {
     debugLog(`Could not set the version switch start position: ${error.message}`);
   }
@@ -1210,7 +1323,7 @@ mpv.addHook('on_preloaded', 50, async (next) => {
     ) {
       return;
     }
-    const jellyfinInfo = parseJellyfinUrl(mpv.getString('path'));
+    const jellyfinInfo = parseJellyfinUrl(playableUrl(mpv.getString('path')));
     if (!jellyfinInfo) return;
 
     const { itemId, fallbackItemId } = segmentItemIds(jellyfinInfo);
