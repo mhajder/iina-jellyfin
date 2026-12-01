@@ -1,5 +1,33 @@
 # Changelog
 
+## [0.10.0](https://github.com/mhajder/iina-jellyfin/compare/v0.9.2...v0.10.0) (2026-12-01)
+
+
+### 🚀 Features
+
+* mark items watched and favorite from the menu and the browser ([#157](https://github.com/mhajder/iina-jellyfin/issues/157)) ([5687964](https://github.com/mhajder/iina-jellyfin/commit/56879641894f0e72b3f591c72a5f4aed682f0cbb))
+* open a series on the season of its next episode ([c2413b6](https://github.com/mhajder/iina-jellyfin/commit/c2413b61071efb884514111fd1337f3cda10049e))
+* play Jellyfin web page links opened in IINA ([9b12728](https://github.com/mhajder/iina-jellyfin/commit/9b12728beeeaf820e9bc29cdc4bafa5c2dc0f068))
+* refresh the browser quietly when it is shown again ([a7ee1c0](https://github.com/mhajder/iina-jellyfin/commit/a7ee1c0fafcf8b5d1f7c416ecd1c1f364ddeea1d))
+* report a seek to Jellyfin as soon as it lands ([1f2b6c1](https://github.com/mhajder/iina-jellyfin/commit/1f2b6c1d8bcc42f74af814292ff9f116ef9a33b4))
+* skip intros and credits using Jellyfin media segments ([#152](https://github.com/mhajder/iina-jellyfin/issues/152)) ([d8f12a4](https://github.com/mhajder/iina-jellyfin/commit/d8f12a4ec3ef3128ac01828ec73601102a17d040))
+* translate the plugin into Polish, German, Portuguese and Spanish ([#154](https://github.com/mhajder/iina-jellyfin/issues/154)) ([597bb53](https://github.com/mhajder/iina-jellyfin/commit/597bb53799b39f7bbd6d6c262b548f58a54ef85d))
+
+
+### 🐛 Bug Fixes
+
+* **sidebar:** keep clicks and picked episodes across quiet refreshes ([02e0f55](https://github.com/mhajder/iina-jellyfin/commit/02e0f55a86ee96f90e6607ac53069f418ca63e68))
+
+
+### 📦 Build
+
+* **deps:** bump cross-spawn from 7.0.6 to 7.1.2 ([#158](https://github.com/mhajder/iina-jellyfin/issues/158)) ([fdce233](https://github.com/mhajder/iina-jellyfin/commit/fdce2334cc1ae884a4ca229377758ea8732cb4bc))
+
+
+### 🧪 Tests
+
+* use made-up titles instead of real films, series and music ([88de390](https://github.com/mhajder/iina-jellyfin/commit/88de39099da1b301cd622a8b8ed449119423f016))
+
 ## [0.9.2](https://github.com/mhajder/iina-jellyfin/compare/v0.9.1...v0.9.2) (2026-11-29)
 
 
