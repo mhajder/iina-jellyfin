@@ -1049,15 +1049,106 @@ test('seasons of a previously opened series are discarded', async () => {
 
   const first = client.showEpisodeSelection({ Id: 'a' });
   const second = client.showEpisodeSelection({ Id: 'b' });
-  http.requests[1].resolve({ Items: [{ Id: 'b1', IndexNumber: 1 }] });
+  const pending = (path, seriesId) =>
+    http.requests.find(
+      (request) =>
+        request.path === path &&
+        (path !== '/Shows/NextUp' || request.params.get('SeriesId') === seriesId)
+    );
+  pending('/Shows/NextUp', 'b').resolve({ Items: [] });
+  pending('/Shows/b/Seasons').resolve({ Items: [{ Id: 'b1', IndexNumber: 1 }] });
   await second;
-  http.requests[0].resolve({ Items: [{ Id: 'a1', IndexNumber: 1 }] });
+  pending('/Shows/NextUp', 'a').resolve({ Items: [{ Id: 'a1e1', SeasonId: 'a1' }] });
+  pending('/Shows/a/Seasons').resolve({ Items: [{ Id: 'a1', IndexNumber: 1 }] });
   await first;
 
   assert.deepEqual(
     document.getElementById('seasonSelect').children.map((option) => option.value),
     ['b1']
   );
+  // The stale series' next episode must not open its season either.
+  assert.equal(document.getElementById('seasonSelect').value, '');
+  assert.equal(
+    http.requests.some((request) => request.path.endsWith('/Episodes')),
+    false
+  );
+});
+
+test('a series opens on the season of its next episode, with that episode selected', async () => {
+  const { client, document, http } = createClient();
+  http.reply = byPath({
+    '/Shows/s1/Seasons': {
+      Items: [
+        { Id: 'x1', IndexNumber: 1 },
+        { Id: 'x2', IndexNumber: 2 },
+      ],
+    },
+    '/Shows/NextUp': (request) => {
+      assert.equal(request.params.get('SeriesId'), 's1');
+      assert.equal(request.params.get('UserId'), 'user-1');
+      assert.equal(request.params.get('Limit'), '1');
+      return { Items: [{ Id: 'e2', SeasonId: 'x2', Type: 'Episode' }] };
+    },
+    '/Shows/s1/Episodes': {
+      Items: [
+        { Id: 'e1', IndexNumber: 1, MediaSources: [{}] },
+        { Id: 'e2', IndexNumber: 2, MediaSources: [{}] },
+      ],
+    },
+  });
+
+  client.selectMediaItem({ Id: 's1', Type: 'Series', Name: 'Show' });
+  await flush();
+  await flush();
+
+  assert.equal(document.getElementById('seasonSelect').value, 'x2');
+  const episodesRequest = http.requests.find((request) => request.path === '/Shows/s1/Episodes');
+  assert.equal(episodesRequest.params.get('seasonId'), 'x2');
+  const [first, second] = document.getElementById('episodeList').children;
+  assert.equal(first.classList.contains('selected'), false);
+  assert.equal(second.classList.contains('selected'), true);
+  assert.equal(client.selectedEpisode.Id, 'e2');
+  assert.equal(document.getElementById('playEpisodeBtn').disabled, false);
+  assert.equal(document.getElementById('openEpisodeInJellyfinBtn').disabled, false);
+});
+
+test('a series with no next episode, or a failed Next Up request, waits for a season', async () => {
+  for (const nextUp of [{ Items: [] }, new Error('offline'), { Items: [{ SeasonId: 'gone' }] }]) {
+    const { client, document, http } = createClient();
+    http.reply = byPath({
+      '/Shows/s1/Seasons': { Items: [{ Id: 'x1', IndexNumber: 1 }] },
+      '/Shows/NextUp': nextUp,
+    });
+
+    client.selectMediaItem({ Id: 's1', Type: 'Series', Name: 'Show' });
+    await flush();
+
+    assert.equal(document.getElementById('seasonSelect').value, '');
+    assert.deepEqual(
+      document.getElementById('seasonSelect').children.map((option) => option.value),
+      ['x1']
+    );
+    assert.match(document.getElementById('episodeList').innerHTML, /Select a season/);
+    assert.equal(client.selectedEpisode, null);
+  }
+});
+
+test('an unavailable next episode opens its season without selecting it', async () => {
+  const { client, document, http } = createClient();
+  http.reply = byPath({
+    '/Shows/s1/Seasons': { Items: [{ Id: 'x1', IndexNumber: 1 }] },
+    '/Shows/NextUp': { Items: [{ Id: 'e1', SeasonId: 'x1' }] },
+    '/Shows/s1/Episodes': { Items: [{ Id: 'e1', IndexNumber: 1, LocationType: 'Virtual' }] },
+  });
+
+  client.selectMediaItem({ Id: 's1', Type: 'Series', Name: 'Show' });
+  await flush();
+  await flush();
+
+  assert.equal(document.getElementById('seasonSelect').value, 'x1');
+  assert.equal(document.getElementById('episodeList').children.length, 1);
+  assert.equal(client.selectedEpisode, null);
+  assert.equal(document.getElementById('playEpisodeBtn').disabled, true);
 });
 
 test('a failed season request is reported in the episode list', async () => {
@@ -1115,7 +1206,7 @@ test('episodes are listed with unavailable ones marked and not selectable', asyn
   assert.ok(unavailable[2].innerHTML.includes('?. Episode ?'));
 
   unavailable[0].click();
-  assert.equal(client.selectedEpisode, undefined);
+  assert.equal(client.selectedEpisode, null);
 
   pilot.click();
   assert.equal(pilot.classList.contains('selected'), true);
@@ -1816,7 +1907,7 @@ test('marking an episode in the season list updates its card on Home too', async
   await flush();
 
   assert.equal(event.stopped, true, 'the row must not be selected');
-  assert.equal(client.selectedEpisode, undefined);
+  assert.equal(client.selectedEpisode, null);
   assert.deepEqual(
     writes.map(({ method, url }) => `${method} ${url}`),
     [`POST ${SERVER}/UserPlayedItems/e1?userId=user-1`]

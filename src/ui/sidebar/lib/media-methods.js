@@ -1032,7 +1032,7 @@ window.createSidebarMediaMethods = function createSidebarMediaMethods(debugLog, 
           userId: this.currentUser.Id,
         });
 
-        const response = await this.getHttpClient().get(
+        const seasonsRequest = this.getHttpClient().get(
           `${this.currentServer.url}/Shows/${series.Id}/Seasons?${params.toString()}`,
           {
             headers: {
@@ -1040,6 +1040,12 @@ window.createSidebarMediaMethods = function createSidebarMediaMethods(debugLog, 
             },
           }
         );
+        // Asked alongside the seasons so the series can open on the season of
+        // the episode to watch next. Without it the viewer picks the season.
+        // It never rejects, and the seasons are listed without waiting for it.
+        const nextUpRequest = this.fetchNextUpEpisode(series.Id);
+
+        const response = await seasonsRequest;
 
         if (!this.isLatestRequest('seasons', requestId)) return;
 
@@ -1062,6 +1068,19 @@ window.createSidebarMediaMethods = function createSidebarMediaMethods(debugLog, 
             seasonSelect.appendChild(option);
           });
         }
+
+        const nextUp = await nextUpRequest;
+        // Another series was opened, or the viewer already picked a season.
+        if (!this.isLatestRequest('seasons', requestId) || seasonSelect.value) return;
+
+        const nextSeasonId = nextUp && nextUp.SeasonId;
+        const isListed = Array.from(seasonSelect.children).some(
+          (option) => option.value === nextSeasonId
+        );
+        if (nextSeasonId && isListed) {
+          seasonSelect.value = nextSeasonId;
+          await this.loadEpisodes(nextSeasonId, { selectEpisodeId: nextUp.Id });
+        }
       } catch (error) {
         if (!this.isLatestRequest('seasons', requestId)) return;
         debugLog('Error loading seasons:', error);
@@ -1075,7 +1094,56 @@ window.createSidebarMediaMethods = function createSidebarMediaMethods(debugLog, 
       }
     },
 
-    async loadEpisodes(seasonId) {
+    /**
+     * The episode Jellyfin's Next Up offers for one series, or null. A failed
+     * request is null too: it only decides which season opens first.
+     */
+    async fetchNextUpEpisode(seriesId) {
+      try {
+        const params = new URLSearchParams({
+          UserId: this.currentUser.Id,
+          SeriesId: seriesId,
+          Limit: 1,
+        });
+        const response = await this.getHttpClient().get(
+          `${this.currentServer.url}/Shows/NextUp?${params.toString()}`,
+          {
+            headers: {
+              Authorization: this.buildAuthorizationHeader(this.currentServer.accessToken),
+            },
+          }
+        );
+        const items = response && response.data && response.data.Items;
+        return (Array.isArray(items) && items[0]) || null;
+      } catch (error) {
+        debugLog('Error loading the next episode of the series:', error);
+        return null;
+      }
+    },
+
+    clearEpisodeSelection() {
+      this.selectedEpisode = null;
+      document.getElementById('playEpisodeBtn').disabled = true;
+      document.getElementById('openEpisodeInJellyfinBtn').disabled = true;
+    },
+
+    selectEpisodeRow(episodeEl, episode) {
+      document.querySelectorAll('.episode-item').forEach((el) => el.classList.remove('selected'));
+      episodeEl.classList.add('selected');
+      this.selectedEpisode = episode;
+      document.getElementById('playEpisodeBtn').disabled = false;
+      document.getElementById('openEpisodeInJellyfinBtn').disabled = false;
+    },
+
+    /**
+     * List a season's episodes. `selectEpisodeId` selects that episode once
+     * listed, if it can be played.
+     */
+    async loadEpisodes(seasonId, { selectEpisodeId = null } = {}) {
+      // Another season (or a fresh list) shows no selected row, so an episode
+      // picked before must not stay playable from the Play button.
+      if (!selectEpisodeId) this.clearEpisodeSelection();
+
       if (!seasonId) {
         document.getElementById('episodeList').innerHTML = state(
           'loading',
@@ -1109,6 +1177,7 @@ window.createSidebarMediaMethods = function createSidebarMediaMethods(debugLog, 
 
         if (response.data && response.data.Items) {
           episodeList.innerHTML = '';
+          let selectedEl = null;
           response.data.Items.forEach((episode) => {
             const episodeEl = document.createElement('div');
             const isAvailable = this.isEpisodeAvailable(episode);
@@ -1157,22 +1226,24 @@ window.createSidebarMediaMethods = function createSidebarMediaMethods(debugLog, 
             this.bindUserDataToggles(episodeEl, episode);
 
             if (isAvailable) {
-              episodeEl.addEventListener('click', () => {
-                document
-                  .querySelectorAll('.episode-item')
-                  .forEach((el) => el.classList.remove('selected'));
-                episodeEl.classList.add('selected');
-                this.selectedEpisode = episode;
-                document.getElementById('playEpisodeBtn').disabled = false;
-                document.getElementById('openEpisodeInJellyfinBtn').disabled = false;
-              });
+              episodeEl.addEventListener('click', () => this.selectEpisodeRow(episodeEl, episode));
             } else {
               episodeEl.style.cursor = 'not-allowed';
               episodeEl.title = t('sidebar.episodes.unavailable');
             }
 
             episodeList.appendChild(episodeEl);
+            if (selectEpisodeId && episode.Id === selectEpisodeId && isAvailable) {
+              selectedEl = episodeEl;
+              this.selectEpisodeRow(episodeEl, episode);
+            }
           });
+          if (selectEpisodeId && !selectedEl) {
+            // The episode to select is gone or can no longer be played.
+            this.clearEpisodeSelection();
+          } else if (selectedEl && typeof selectedEl.scrollIntoView === 'function') {
+            selectedEl.scrollIntoView({ block: 'nearest' });
+          }
         } else {
           episodeList.innerHTML = state('empty-state', 'sidebar.episodes.none');
         }
