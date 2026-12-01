@@ -201,6 +201,7 @@ const {
   stopPlaybackTracking,
   markTrackedFileEnded,
   handlePauseChange,
+  handleSeek,
   getCurrentPlaybackSession,
   whenResumeSettled,
   finishCurrentItem,
@@ -1244,6 +1245,12 @@ mpv.addHook('on_preloaded', 50, async (next) => {
 
 // Pause/unpause state sync
 event.on('mpv.pause.changed', handlePauseChange);
+
+// A seek has landed: tell Jellyfin the new position without waiting for the
+// next periodic report. seeking is not among the properties IINA observes, so
+// there is no mpv.seeking.changed; playback-restart is mpv's own event for a
+// finished seek, and reaches plugins like end-file.
+event.on('mpv.playback-restart', handleSeek);
 
 // Handle file ending (includes both natural end and replacement)
 event.on('mpv.end-file', () => {

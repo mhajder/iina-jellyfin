@@ -86,15 +86,20 @@ function createPlaybackTrackingManager({
   }
 
   function settledGate(value) {
-    return { promise: Promise.resolve(value), resolve() {} };
+    return { promise: Promise.resolve(value), resolve() {}, settled: true };
   }
 
   function openGate() {
-    let resolve;
-    const promise = new Promise((done) => {
-      resolve = done;
+    let done;
+    const gate = { settled: false };
+    gate.promise = new Promise((resolve) => {
+      done = resolve;
     });
-    return { promise, resolve };
+    gate.resolve = (value) => {
+      gate.settled = true;
+      done(value);
+    };
+    return gate;
   }
 
   /** Resolves with the resume seek target, or null when there is none. */
@@ -574,7 +579,11 @@ function createPlaybackTrackingManager({
     playbackTickCount = 0;
   }
 
-  function handlePauseChange() {
+  /**
+   * Send the current position at once instead of waiting for the next tick's
+   * report, so Jellyfin sees a pause, resume or seek as it happens.
+   */
+  function reportCurrentProgress(reason) {
     // After the tracked file ended, core.status describes the next file.
     if (!currentPlaybackSession || trackedFileEnded) return;
 
@@ -585,13 +594,15 @@ function createPlaybackTrackingManager({
       }
 
       const isPaused = core.status.paused || false;
-      log(`Pause state changed: isPaused=${isPaused}, position=${lastKnownPosition}`);
+      log(
+        `Immediate progress report (${reason}): isPaused=${isPaused}, position=${lastKnownPosition}`
+      );
 
       const { serverBase, itemId, apiKey, playSessionId, mediaSourceId } = currentPlaybackSession;
 
       const reportPosition = reportablePosition();
       if (reportPosition === null) {
-        log('Playback has not started yet, not reporting the pause');
+        log(`Playback has not started yet, not reporting the ${reason}`);
         return;
       }
 
@@ -607,8 +618,45 @@ function createPlaybackTrackingManager({
 
       playbackTickCount = 0;
     } catch (error) {
-      log(`Error in pause change handler: ${error.message}`);
+      log(`Error reporting progress after a ${reason}: ${error.message}`);
     }
+  }
+
+  function handlePauseChange() {
+    reportCurrentProgress('pause');
+  }
+
+  // A drag along the seek bar lands many seeks; only the last is reported,
+  // once no further seek has landed for this long.
+  const SEEK_REPORT_DELAY_MS = 1000;
+  let seekReportTimer = null;
+
+  function cancelSeekReport() {
+    if (seekReportTimer) {
+      clearTimeout(seekReportTimer);
+      seekReportTimer = null;
+    }
+  }
+
+  /**
+   * A seek has landed (mpv's playback-restart), so core.status has the new
+   * position. It also fires when a file starts. Until the resume seek has
+   * been issued the file plays from 0 (or IINA's own resume point), and
+   * reporting that could overwrite the resume point before it is read.
+   */
+  function handleSeek() {
+    const session = currentPlaybackSession;
+    if (!session || trackedFileEnded) return;
+    if (!resumeGate.settled) return;
+
+    cancelSeekReport();
+    seekReportTimer = setTimeout(() => {
+      seekReportTimer = null;
+      // A skip to the end already recorded the end; mpv may still report
+      // the skipped segment's position.
+      if (currentPlaybackSession !== session || session.skippedToEnd) return;
+      reportCurrentProgress('seek');
+    }, SEEK_REPORT_DELAY_MS);
   }
 
   /**
@@ -649,6 +697,7 @@ function createPlaybackTrackingManager({
     // report the next file's position as this item's.
     sessionRequestCounter++;
     cancelSeekBackWatch();
+    cancelSeekReport();
     if (!currentPlaybackSession) return;
 
     trackedFileEnded = true;
@@ -726,6 +775,7 @@ function createPlaybackTrackingManager({
     // even when there is no session to stop yet.
     sessionRequestCounter++;
     cancelSeekBackWatch();
+    cancelSeekReport();
     // Nothing will seek this file any more; waiters must not hang. A start
     // that opens no gate of its own (sync turned off) must not hand out this
     // file's resume target to the next file.
@@ -798,6 +848,7 @@ function createPlaybackTrackingManager({
     stopPlaybackTracking,
     markTrackedFileEnded,
     handlePauseChange,
+    handleSeek,
     markAsWatched,
     getCurrentPlaybackSession,
     whenResumeSettled,

@@ -1353,6 +1353,21 @@ test('pausing reports progress at the current position', async () => {
   assert.equal(progress.data.IsPaused, true);
 });
 
+test('a finished seek reports the new position without waiting for the next tick', async () => {
+  const plugin = loadPlugin({ prefs: { sync_playback_progress: true } });
+  await playTracked(plugin);
+  const before = plugin.postsTo('/Sessions/Playing/Progress').length;
+
+  plugin.core.status.position = 900;
+  plugin.emit('mpv.playback-restart');
+  assert.equal(plugin.postsTo('/Sessions/Playing/Progress').length, before, 'debounced');
+  plugin.runTimers();
+
+  const progress = plugin.postsTo('/Sessions/Playing/Progress').slice(before);
+  assert.equal(progress.length, 1);
+  assert.equal(progress[0].data.PositionTicks, 900 * 10000000);
+});
+
 test('opening another item from the sidebar sends the stop report once the new file loads', async () => {
   const plugin = loadPlugin({ prefs: { sync_playback_progress: true } });
   plugin.loadSidebar();

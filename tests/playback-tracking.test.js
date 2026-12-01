@@ -60,6 +60,157 @@ test('a replaced item is stopped at its own position, not the next file', async 
   assert.equal(stop.data.PositionTicks, 2400 * 10000000);
 });
 
+// Timeouts that run only when the test says so.
+function manualTimeouts() {
+  const pending = new Map();
+  let nextId = 1;
+  return {
+    pending,
+    globals: {
+      setTimeout(callback, ms) {
+        const id = nextId++;
+        pending.set(id, { callback, ms });
+        return id;
+      },
+      clearTimeout(id) {
+        pending.delete(id);
+      },
+    },
+    run() {
+      for (const [id, { callback }] of [...pending]) {
+        pending.delete(id);
+        callback();
+      }
+    },
+  };
+}
+
+const progressReports = (requests) =>
+  requests.filter((request) => request.url.includes('/Sessions/Playing/Progress'));
+
+test('seeks report the position they landed on once, a second after the last one', async () => {
+  const timeouts = manualTimeouts();
+  const { tracker, status, requests, tick } = createTracker({}, timeouts.globals);
+
+  await tracker.startPlaybackTracking('https://jf.example', 'itemA', 'key');
+  await tracker.whenResumeSettled();
+  status.position = 100;
+  tick();
+  timeouts.run();
+  const before = progressReports(requests).length;
+
+  // A drag along the seek bar lands several seeks.
+  for (const position of [400, 800, 1200]) {
+    status.position = position;
+    tracker.handleSeek();
+  }
+  assert.equal(timeouts.pending.size, 1);
+  assert.equal([...timeouts.pending.values()][0].ms, 1000);
+  assert.equal(progressReports(requests).length, before);
+
+  timeouts.run();
+  const reports = progressReports(requests).slice(before);
+  assert.equal(reports.length, 1);
+  assert.equal(reports[0].data.PositionTicks, 1200 * 10000000);
+  assert.equal(reports[0].data.IsPaused, false);
+});
+
+test('a seek before playback starts, or of an ended file, reports nothing', async () => {
+  const timeouts = manualTimeouts();
+  const { tracker, status, requests, tick } = createTracker({}, timeouts.globals);
+
+  // playback-restart also fires as the file starts, still at 0.
+  await tracker.startPlaybackTracking('https://jf.example', 'itemA', 'key');
+  await tracker.whenResumeSettled();
+  timeouts.run();
+  tracker.handleSeek();
+  timeouts.run();
+  assert.equal(progressReports(requests).length, 0);
+
+  status.position = 300;
+  tick();
+  tracker.handleSeek();
+  tracker.markTrackedFileEnded();
+  assert.equal(timeouts.pending.size, 0, 'the pending report is dropped with the file');
+  tracker.handleSeek();
+  assert.equal(timeouts.pending.size, 0);
+  assert.equal(progressReports(requests).length, 0);
+});
+
+test('a seek report pending when tracking stops or the item is skipped to its end is dropped', async () => {
+  const timeouts = manualTimeouts();
+  const { tracker, status, requests, tick } = createTracker({}, timeouts.globals);
+
+  await tracker.startPlaybackTracking('https://jf.example', 'itemA', 'key');
+  await tracker.whenResumeSettled();
+  timeouts.run();
+  status.position = 300;
+  tick();
+
+  tracker.handleSeek();
+  tracker.finishCurrentItem();
+  timeouts.run();
+  assert.equal(progressReports(requests).length, 0);
+
+  tracker.handleSeek();
+  tracker.stopPlaybackTracking();
+  assert.equal(timeouts.pending.size, 0);
+  assert.equal(progressReports(requests).length, 0);
+});
+
+test('the file starting, before the resume seek is issued, reports no seek', async () => {
+  const timeouts = manualTimeouts();
+  const { tracker, status, requests } = createTracker(
+    {
+      fetchItemMetadata: async () => ({ UserData: { PlaybackPositionTicks: 1200 * 10000000 } }),
+    },
+    timeouts.globals
+  );
+
+  await tracker.startPlaybackTracking('https://jf.example', 'itemA', 'key');
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(timeouts.pending.size, 1, 'the resume seek waits');
+
+  // playback-restart as the file starts: it plays from 0 until the resume
+  // seek, and that position must not replace the resume point.
+  status.position = 1;
+  tracker.handleSeek();
+  assert.equal(timeouts.pending.size, 1, 'no seek report is scheduled');
+  timeouts.run();
+  assert.equal(await tracker.whenResumeSettled(), 1200);
+  assert.equal(progressReports(requests).length, 0);
+
+  // The resume seek landing is reported.
+  status.position = 1200;
+  tracker.handleSeek();
+  timeouts.run();
+  const reports = progressReports(requests);
+  assert.equal(reports.length, 1);
+  assert.equal(reports[0].data.PositionTicks, 1200 * 10000000);
+});
+
+test('a seek report from the previous item is not sent for the next one', async () => {
+  const timeouts = manualTimeouts();
+  const { tracker, status, requests, tick } = createTracker({}, timeouts.globals);
+
+  await tracker.startPlaybackTracking('https://jf.example', 'itemA', 'key');
+  await tracker.whenResumeSettled();
+  timeouts.run();
+  status.position = 300;
+  tick();
+  tracker.handleSeek();
+  const [seekReport] = [...timeouts.pending.values()];
+
+  await tracker.startPlaybackTracking('https://jf.example', 'itemB', 'key');
+  // Even a timer that already fired as it was cleared does nothing.
+  seekReport.callback();
+
+  assert.equal(
+    progressReports(requests).filter((request) => request.data.ItemId === 'itemA').length,
+    0
+  );
+});
+
 test('a pause change after the file ended does not overwrite its position', async () => {
   const { tracker, status, requests, tick } = createTracker();
 
