@@ -103,25 +103,25 @@ const flush = async () => {
 test('a movie title includes its production year', async () => {
   const harness = createManager({
     prefs: { show_notifications: true },
-    fetchItemMetadata: async () => ({ Name: 'Heat', Type: 'Movie', ProductionYear: 1995 }),
+    fetchItemMetadata: async () => ({ Name: 'Quiet Harbor', Type: 'Movie', ProductionYear: 1995 }),
   });
 
   harness.manager.updateFromFileUrl(STREAM);
   await harness.manager.setVideoTitleFromMetadata('https://jf.example', ITEM, 'K');
 
-  assert.equal(harness.state.title, 'Heat (1995)');
-  assert.deepEqual(harness.osd, ['Title: Heat (1995)']);
+  assert.equal(harness.state.title, 'Quiet Harbor (1995)');
+  assert.deepEqual(harness.osd, ['Title: Quiet Harbor (1995)']);
 });
 
 test('a movie without a production year is titled by its name', async () => {
   const harness = createManager({
-    fetchItemMetadata: async () => ({ Name: 'Heat', Type: 'Movie' }),
+    fetchItemMetadata: async () => ({ Name: 'Quiet Harbor', Type: 'Movie' }),
   });
 
   harness.manager.updateFromFileUrl(STREAM);
   await harness.manager.setVideoTitleFromMetadata('https://jf.example', ITEM, 'K');
 
-  assert.equal(harness.state.title, 'Heat');
+  assert.equal(harness.state.title, 'Quiet Harbor');
 });
 
 test('titles turned off fetch no metadata for the title', async () => {
@@ -394,14 +394,14 @@ test('a URL that only looks like Jellyfin forgets the previous item', async () =
 test('the menu title action works with the automatic title turned off', async () => {
   const harness = createManager({
     prefs: { set_video_title: false },
-    fetchItemMetadata: async () => ({ Name: 'Heat', Type: 'Movie', ProductionYear: 1995 }),
+    fetchItemMetadata: async () => ({ Name: 'Quiet Harbor', Type: 'Movie', ProductionYear: 1995 }),
   });
 
   harness.manager.updateFromFileUrl(STREAM);
   harness.manager.manualSetTitle();
   await flush();
 
-  assert.equal(harness.state.title, 'Heat (1995)');
+  assert.equal(harness.state.title, 'Quiet Harbor (1995)');
 
   // The next file does not inherit it, even before it has loaded.
   await harness.manager.applyTitleBeforeLoad(OTHER_STREAM);

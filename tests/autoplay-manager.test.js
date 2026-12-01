@@ -116,7 +116,7 @@ test('the next episode is queued with its title quoted for mpv', async () => {
         data: {
           Items: [
             { Id: 'E01', Name: 'Pilot', IndexNumber: 1, MediaSources: [{}] },
-            { Id: 'E02', Name: 'Hello, Goodbye', IndexNumber: 2, MediaSources: [{}] },
+            { Id: 'E02', Name: 'Rise, Then Set', IndexNumber: 2, MediaSources: [{}] },
           ],
         },
       }),
@@ -146,5 +146,5 @@ test('the next episode is queued with its title quoted for mpv', async () => {
   for (let i = 0; i < 10; i++) await new Promise((resolve) => setImmediate(resolve));
 
   assert.equal(loadfiles.length, 1);
-  assert.equal(loadfiles[0][3], 'force-media-title=%28%Show S01E02 - Hello, Goodbye');
+  assert.equal(loadfiles[0][3], 'force-media-title=%28%Show S01E02 - Rise, Then Set');
 });

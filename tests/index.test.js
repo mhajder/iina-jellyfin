@@ -1235,7 +1235,7 @@ test('an album plays its first track and appends the rest once that track has lo
       { streamUrl: audioUrl(MOVIE), title: 'Track 1' },
       { streamUrl: audioUrl(TRACK_2), title: 'Track 2' },
       { title: 'Not playable' },
-      { streamUrl: audioUrl(TRACK_3), title: 'Hello, Goodbye' },
+      { streamUrl: audioUrl(TRACK_3), title: 'Rise, Then Set' },
     ],
   });
 
@@ -1249,7 +1249,7 @@ test('an album plays its first track and appends the rest once that track has lo
     plugin.commands.filter(([name]) => name === 'loadfile'),
     [
       ['loadfile', audioUrl(TRACK_2), 'append', '-1', 'force-media-title=%7%Track 2'],
-      ['loadfile', audioUrl(TRACK_3), 'append', '-1', 'force-media-title=%14%Hello, Goodbye'],
+      ['loadfile', audioUrl(TRACK_3), 'append', '-1', 'force-media-title=%14%Rise, Then Set'],
     ]
   );
 

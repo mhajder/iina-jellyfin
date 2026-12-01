@@ -261,7 +261,7 @@ test('a title that arrives after its file ended is not applied to the next one',
 test('loadfile titles are length-quoted so commas and non-ASCII survive', () => {
   const { mediaTitleOption } = loadCommonJs('src/lib/media-actions.js');
 
-  assert.equal(mediaTitleOption('Hello, Goodbye'), 'force-media-title=%14%Hello, Goodbye');
+  assert.equal(mediaTitleOption('Rise, Then Set'), 'force-media-title=%14%Rise, Then Set');
   // UTF-8 bytes, not UTF-16 units: ż and ó are 2 bytes each, the emoji 4
   assert.equal(mediaTitleOption('żó 🎬'), 'force-media-title=%9%żó 🎬');
 });

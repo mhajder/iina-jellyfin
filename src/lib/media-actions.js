@@ -317,7 +317,7 @@ function isForcedSubtitle(track) {
 /**
  * A force-media-title entry for loadfile's per-file option list. mpv splits
  * that list on commas, so the value goes in its %bytes% quoted form: a title
- * such as "Hello, Goodbye" would otherwise make the whole loadfile fail.
+ * such as "Rise, Then Set" would otherwise make the whole loadfile fail.
  */
 function mediaTitleOption(title) {
   let bytes = 0;

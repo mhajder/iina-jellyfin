@@ -260,7 +260,7 @@ test('movies are requested with the chosen sort, filter and genre and rendered',
     Items: [
       {
         Id: 'm1',
-        Name: 'Heat',
+        Name: 'Quiet Harbor',
         Type: 'Movie',
         ProductionYear: 1995,
         RunTimeTicks: 170 * 600000000,
@@ -286,7 +286,7 @@ test('movies are requested with the chosen sort, filter and genre and rendered',
   assert.equal(list.children.length, 1);
   const [item] = list.children;
   assert.equal(item.dataset.itemId, 'm1');
-  assert.match(item.innerHTML, /Heat \(1995\)/);
+  assert.match(item.innerHTML, /Quiet Harbor \(1995\)/);
   assert.match(item.innerHTML, /2h 50m/);
   assert.ok(
     item.innerHTML.includes(`src="${SERVER}/Items/m1/Images/Primary?maxWidth=160&amp;quality=90"`)
@@ -350,7 +350,7 @@ test('replies still in flight when the media content is cleared are not rendered
   const movies = client.loadMovies();
   const genres = client.loadGenres();
   const musicGenres = client.loadMusicGenres();
-  const searchItem = client.selectSearchItem({ ItemId: 'h1', Type: 'Movie', Name: 'Alien' });
+  const searchItem = client.selectSearchItem({ ItemId: 'h1', Type: 'Movie', Name: 'Star Drift' });
 
   // Signing out or switching server clears the content while those are pending.
   client.clearAllMediaContent();
@@ -361,7 +361,7 @@ test('replies still in flight when the media content is cleared are not rendered
   moviesRequest.resolve({ Items: [{ Id: 'old', Name: 'Old', Type: 'Movie' }] });
   genresRequest.resolve({ Items: [{ Name: 'Old genre' }] });
   musicGenresRequest.resolve({ Items: [{ Name: 'Old music genre' }] });
-  itemRequest.resolve({ Id: 'h1', Type: 'Movie', Name: 'Alien' });
+  itemRequest.resolve({ Id: 'h1', Type: 'Movie', Name: 'Star Drift' });
   await Promise.all([movies, genres, musicGenres, searchItem]);
 
   assert.equal(document.getElementById('moviesList').children.length, 0);
@@ -373,7 +373,7 @@ test('replies still in flight when the media content is cleared are not rendered
 test('a failed search result request after the content is cleared reports nothing', async () => {
   const { client, document, http } = createClient();
 
-  const searchItem = client.selectSearchItem({ ItemId: 'h1', Type: 'Movie', Name: 'Alien' });
+  const searchItem = client.selectSearchItem({ ItemId: 'h1', Type: 'Movie', Name: 'Star Drift' });
   client.clearAllMediaContent();
   http.requests[0].reject(new Error('offline'));
   await searchItem;
@@ -416,13 +416,13 @@ test('a server switch drops replies still in flight but loads the new genres', a
 test('choosing a list item cancels a search result still being looked up', async () => {
   const { client, posted, http } = createClient();
 
-  const searchItem = client.selectSearchItem({ ItemId: 'h1', Type: 'Movie', Name: 'Alien' });
-  client.selectMediaItem({ Id: 'm2', Type: 'Movie', Name: 'Ronin' });
-  http.requests[0].resolve({ Id: 'h1', Type: 'Movie', Name: 'Alien' });
+  const searchItem = client.selectSearchItem({ ItemId: 'h1', Type: 'Movie', Name: 'Star Drift' });
+  client.selectMediaItem({ Id: 'm2', Type: 'Movie', Name: 'Paper Kite' });
+  http.requests[0].resolve({ Id: 'h1', Type: 'Movie', Name: 'Star Drift' });
   await searchItem;
 
   assert.deepEqual(posted, [
-    { name: 'play-media', data: { streamUrl: streamUrl('Videos', 'm2'), title: 'Ronin' } },
+    { name: 'play-media', data: { streamUrl: streamUrl('Videos', 'm2'), title: 'Paper Kite' } },
   ]);
 });
 
@@ -478,8 +478,14 @@ test('media items describe each type and label the primary action', () => {
       { Id: 'sp', Type: 'Episode', SeriesName: 'Show', ParentIndexNumber: 0, IndexNumber: 0 },
       { Id: 'unk', Type: 'Episode', SeriesName: 'Show' },
       { Id: 's1', Type: 'Series', Name: 'Show' },
-      { Id: 'al', Type: 'MusicAlbum', Name: 'Blue', AlbumArtist: 'Joni' },
-      { Id: 'au', Type: 'Audio', Name: 'River', Artists: ['Joni', 'Guest'], Album: 'Blue' },
+      { Id: 'al', Type: 'MusicAlbum', Name: 'Tidewater', AlbumArtist: 'Ida' },
+      {
+        Id: 'au',
+        Type: 'Audio',
+        Name: 'Creek Song',
+        Artists: ['Ida', 'Guest'],
+        Album: 'Tidewater',
+      },
     ],
     list
   );
@@ -490,9 +496,9 @@ test('media items describe each type and label the primary action', () => {
   assert.match(unknown, /Show - S\?E\?/);
   assert.match(series, /TV Series/);
   assert.match(series, /Browse Episodes/);
-  assert.match(album, /media-subtitle">Joni</);
+  assert.match(album, /media-subtitle">Ida</);
   assert.match(album, /View Tracks/);
-  assert.match(audio, /Joni, Guest — Blue/);
+  assert.match(audio, /Ida, Guest — Tidewater/);
   assert.match(audio, /Play/);
 
   client.renderMediaList([], list);
@@ -504,8 +510,8 @@ test('clicking a media item plays its direct stream and marks it selected', () =
   const list = document.getElementById('moviesList');
   client.renderMediaList(
     [
-      { Id: 'm1', Type: 'Movie', Name: 'Heat' },
-      { Id: 'm2', Type: 'Movie', Name: 'Ronin' },
+      { Id: 'm1', Type: 'Movie', Name: 'Quiet Harbor' },
+      { Id: 'm2', Type: 'Movie', Name: 'Paper Kite' },
     ],
     list
   );
@@ -518,14 +524,14 @@ test('clicking a media item plays its direct stream and marks it selected', () =
   assert.equal(second.classList.contains('selected'), true);
   assert.equal(client.selectedItem.Id, 'm2');
   assert.deepEqual(posted, [
-    { name: 'play-media', data: { streamUrl: streamUrl('Videos', 'm1'), title: 'Heat' } },
-    { name: 'play-media', data: { streamUrl: streamUrl('Videos', 'm2'), title: 'Ronin' } },
+    { name: 'play-media', data: { streamUrl: streamUrl('Videos', 'm1'), title: 'Quiet Harbor' } },
+    { name: 'play-media', data: { streamUrl: streamUrl('Videos', 'm2'), title: 'Paper Kite' } },
   ]);
 });
 
 test('media item buttons play or open the Jellyfin page without bubbling to the row', () => {
   const { client, posted } = createClient();
-  const item = client.createMediaItemElement({ Id: 'm1', Type: 'Movie', Name: 'Heat' });
+  const item = client.createMediaItemElement({ Id: 'm1', Type: 'Movie', Name: 'Quiet Harbor' });
 
   const playEvent = button(item, '.media-action-btn', 'select').click();
   const openEvent = button(item, '.media-action-btn', 'open-jellyfin').click();
@@ -533,10 +539,10 @@ test('media item buttons play or open the Jellyfin page without bubbling to the 
   assert.equal(playEvent.stopped, true);
   assert.equal(openEvent.stopped, true);
   assert.deepEqual(posted, [
-    { name: 'play-media', data: { streamUrl: streamUrl('Videos', 'm1'), title: 'Heat' } },
+    { name: 'play-media', data: { streamUrl: streamUrl('Videos', 'm1'), title: 'Quiet Harbor' } },
     {
       name: 'open-external-url',
-      data: { url: `${SERVER}/web/index.html#!/details?id=m1`, title: 'Heat - Jellyfin' },
+      data: { url: `${SERVER}/web/index.html#!/details?id=m1`, title: 'Quiet Harbor - Jellyfin' },
     },
   ]);
 });
@@ -608,12 +614,12 @@ test('an episode is sent to the player with its series, season and episode in th
     ParentIndexNumber: 1,
     IndexNumber: 2,
   });
-  client.playMedia({ Id: 'm1', Type: 'Movie', Name: 'Heat', ProductionYear: 1995 });
+  client.playMedia({ Id: 'm1', Type: 'Movie', Name: 'Quiet Harbor', ProductionYear: 1995 });
   client.playMedia({ Id: 'e2', Type: 'Episode', Name: 'Extra', SeriesName: 'Show' });
 
   assert.deepEqual(
     posted.map((message) => message.data.title),
-    ['Show S01E02 - Pilot', 'Heat (1995)', 'Show - Extra']
+    ['Show S01E02 - Pilot', 'Quiet Harbor (1995)', 'Show - Extra']
   );
 });
 
@@ -628,7 +634,7 @@ test('the access token is encoded in stream URLs', () => {
 
 test('Open in Jellyfin uses the route of the server version, with the server id', () => {
   const { client, posted } = createClient();
-  const item = { Id: 'm1', Name: 'Heat' };
+  const item = { Id: 'm1', Name: 'Quiet Harbor' };
 
   client.currentServer = { url: SERVER, version: '10.10.7', jellyfinServerId: 'abc' };
   client.openInJellyfin(item);
@@ -917,12 +923,12 @@ test('search asks for the selected media types and renders the hints', async () 
       {
         ItemId: 'h1',
         Type: 'Movie',
-        Name: 'Alien <3',
+        Name: 'Star Drift <3',
         ProductionYear: 1979,
         ThumbImageTag: 't',
         ThumbImageItemId: 'h1-thumb',
       },
-      { ItemId: 'h2', Type: 'Series', Name: 'Aliens', PrimaryImageTag: 'p' },
+      { ItemId: 'h2', Type: 'Series', Name: 'Star Drifters', PrimaryImageTag: 'p' },
       { ItemId: 'h3', Type: 'MusicAlbum', BackdropImageTag: 'b', BackdropImageItemId: 'h3-bd' },
     ],
   });
@@ -936,7 +942,7 @@ test('search asks for the selected media types and renders the hints', async () 
 
   const [movie, series, album] = document.getElementById('searchResults').children;
   assert.equal(movie.dataset.itemId, 'h1');
-  assert.ok(movie.innerHTML.includes('Alien &lt;3 (1979)'));
+  assert.ok(movie.innerHTML.includes('Star Drift &lt;3 (1979)'));
   assert.ok(movie.innerHTML.includes(`${SERVER}/Items/h1-thumb/Images/Thumb?maxWidth=160`));
   assert.ok(series.innerHTML.includes(`${SERVER}/Items/h2/Images/Primary?maxWidth=160`));
   assert.match(series.innerHTML, /Browse Episodes/);
@@ -1010,7 +1016,7 @@ test('clearing the search box drops the reply of a search still in flight', asyn
 
   const pending = client.search('alien');
   await client.search('');
-  http.requests[0].resolve({ SearchHints: [{ ItemId: 'h1', Type: 'Movie', Name: 'Alien' }] });
+  http.requests[0].resolve({ SearchHints: [{ ItemId: 'h1', Type: 'Movie', Name: 'Star Drift' }] });
   await pending;
 
   assert.match(results.innerHTML, /Enter a search term above/);
@@ -1025,7 +1031,7 @@ test('deselecting every media type drops the reply of a search still in flight',
   const pending = client.search('alien');
   document.querySelector('.search-type-chip').classList.remove('active');
   await client.search('alien');
-  http.requests[0].resolve({ SearchHints: [{ ItemId: 'h1', Type: 'Movie', Name: 'Alien' }] });
+  http.requests[0].resolve({ SearchHints: [{ ItemId: 'h1', Type: 'Movie', Name: 'Star Drift' }] });
   await pending;
 
   assert.match(results.innerHTML, /Select at least one media type to search/);
@@ -1034,8 +1040,8 @@ test('deselecting every media type drops the reply of a search still in flight',
 
 test('choosing a search result loads the full item before playing it', async () => {
   const { client, http, posted } = createClient();
-  http.reply = byPath({ '/Items/h1': { Id: 'h1', Type: 'Movie', Name: 'Alien' } });
-  const hint = { ItemId: 'h1', Type: 'Movie', Name: 'Alien' };
+  http.reply = byPath({ '/Items/h1': { Id: 'h1', Type: 'Movie', Name: 'Star Drift' } });
+  const hint = { ItemId: 'h1', Type: 'Movie', Name: 'Star Drift' };
   const item = client.createSearchItemElement(hint);
 
   const event = button(item, '.search-action-btn', 'select').click();
@@ -1044,7 +1050,7 @@ test('choosing a search result loads the full item before playing it', async () 
   assert.equal(event.stopped, true);
   assert.equal(http.requests[0].params.get('userId'), 'user-1');
   assert.deepEqual(posted, [
-    { name: 'play-media', data: { streamUrl: streamUrl('Videos', 'h1'), title: 'Alien' } },
+    { name: 'play-media', data: { streamUrl: streamUrl('Videos', 'h1'), title: 'Star Drift' } },
   ]);
 
   item.click();
@@ -1054,7 +1060,7 @@ test('choosing a search result loads the full item before playing it', async () 
 
 test('opening a search result in Jellyfin posts its details page', () => {
   const { client, http, posted } = createClient();
-  const item = client.createSearchItemElement({ ItemId: 'h1', Type: 'Movie', Name: 'Alien' });
+  const item = client.createSearchItemElement({ ItemId: 'h1', Type: 'Movie', Name: 'Star Drift' });
 
   button(item, '.search-action-btn', 'open-jellyfin').click();
 
@@ -1062,7 +1068,7 @@ test('opening a search result in Jellyfin posts its details page', () => {
   assert.deepEqual(posted, [
     {
       name: 'open-external-url',
-      data: { url: `${SERVER}/web/index.html#!/details?id=h1`, title: 'Alien - Jellyfin' },
+      data: { url: `${SERVER}/web/index.html#!/details?id=h1`, title: 'Star Drift - Jellyfin' },
     },
   ]);
 });
@@ -1092,7 +1098,7 @@ test('audio is streamed from the audio route and untitled media gets a placehold
 test('without the plugin bridge media opens in a new window', async () => {
   const { client, opened } = createClient({ bridge: false });
 
-  await client.playMedia({ Id: 'm1', Type: 'Movie', Name: 'Heat' });
+  await client.playMedia({ Id: 'm1', Type: 'Movie', Name: 'Quiet Harbor' });
 
   assert.deepEqual(opened, [{ url: streamUrl('Videos', 'm1'), target: '_blank' }]);
 });
@@ -1131,7 +1137,7 @@ test('opening in Jellyfin needs a server and an item', () => {
 
   client.openInJellyfin(null);
   client.currentServer = null;
-  client.openInJellyfin({ Id: 'm1', Name: 'Heat' });
+  client.openInJellyfin({ Id: 'm1', Name: 'Quiet Harbor' });
 
   assert.equal(posted.length, 0);
 });
@@ -1405,8 +1411,8 @@ test('the music view picks the albums, artists or songs endpoint', async () => {
       {
         Id: 'al1',
         Type: 'MusicAlbum',
-        Name: 'Kind of Blue',
-        AlbumArtists: [{ Name: 'Miles Davis' }],
+        Name: 'Glass Avenue',
+        AlbumArtists: [{ Name: 'Nora Vale' }],
         ProductionYear: 1959,
         ChildCount: 5,
         ImageTags: { Primary: 'p' },
@@ -1417,11 +1423,11 @@ test('the music view picks the albums, artists or songs endpoint', async () => {
   assert.equal(http.requests[0].path, '/Items');
   assert.equal(http.requests[0].params.get('IncludeItemTypes'), 'MusicAlbum');
   assert.equal(http.requests[0].params.get('Genres'), 'Jazz');
-  assert.match(list.children[0].innerHTML, /Miles Davis — 1959 · 5 tracks/);
+  assert.match(list.children[0].innerHTML, /Nora Vale — 1959 · 5 tracks/);
   assert.match(list.children[0].innerHTML, /View Tracks/);
 
   view.value = 'artists';
-  http.reply = () => ({ Items: [{ Id: 'ar1', Type: 'MusicArtist', Name: 'Miles Davis' }] });
+  http.reply = () => ({ Items: [{ Id: 'ar1', Type: 'MusicArtist', Name: 'Nora Vale' }] });
   await client.loadMusic();
   assert.equal(http.requests[1].path, '/Artists');
   assert.equal(http.requests[1].params.get('Genres'), 'Jazz');
@@ -1430,11 +1436,11 @@ test('the music view picks the albums, artists or songs endpoint', async () => {
 
   view.value = 'songs';
   http.reply = () => ({
-    Items: [{ Id: 't1', Type: 'Audio', Name: 'So What', AlbumArtist: 'Miles', Album: 'KoB' }],
+    Items: [{ Id: 't1', Type: 'Audio', Name: 'First Light', AlbumArtist: 'Nora', Album: 'GA' }],
   });
   await client.loadMusic();
   assert.equal(http.requests[2].params.get('IncludeItemTypes'), 'Audio');
-  assert.match(list.children[0].innerHTML, /Miles — KoB/);
+  assert.match(list.children[0].innerHTML, /Nora — GA/);
   assert.match(list.children[0].innerHTML, />Play</);
 });
 
@@ -1466,7 +1472,7 @@ test('empty and failed music requests are reported', async () => {
 
 test('choosing an artist lists their albums', async () => {
   const { client, document, http } = createClient();
-  const artist = { Id: 'ar1', Type: 'MusicArtist', Name: 'AC/DC & <Friends>' };
+  const artist = { Id: 'ar1', Type: 'MusicArtist', Name: 'North/South & <Friends>' };
   const item = client.createMusicItemElement(artist, 'artist');
   http.reply = () => ({ Items: [] });
 
@@ -1479,10 +1485,10 @@ test('choosing an artist lists their albums', async () => {
   assert.ok(
     document
       .getElementById('musicList')
-      .innerHTML.includes('No albums found for AC/DC &amp; &lt;Friends&gt;')
+      .innerHTML.includes('No albums found for North/South &amp; &lt;Friends&gt;')
   );
 
-  http.reply = () => ({ Items: [{ Id: 'al1', Type: 'MusicAlbum', Name: 'Back in Black' }] });
+  http.reply = () => ({ Items: [{ Id: 'al1', Type: 'MusicAlbum', Name: 'Low Tide' }] });
   await client.showArtistAlbums(artist);
   assert.equal(document.getElementById('musicList').children[0].dataset.itemId, 'al1');
 
@@ -1495,11 +1501,11 @@ test('choosing an artist lists their albums', async () => {
 
 test('choosing an album shows its tracks and clicking a track plays it', async () => {
   const { client, document, http, posted } = createClient();
-  const album = { Id: 'al1', Type: 'MusicAlbum', Name: 'Kind of Blue', AlbumArtist: 'Miles Davis' };
+  const album = { Id: 'al1', Type: 'MusicAlbum', Name: 'Glass Avenue', AlbumArtist: 'Nora Vale' };
   http.reply = () => ({
     Items: [
-      { Id: 't1', Type: 'Audio', Name: 'So <What>', IndexNumber: 1, Artists: ['Miles', 'Trane'] },
-      { Id: 't2', Type: 'Audio', AlbumArtist: 'Miles Davis', RunTimeTicks: 9 * 600000000 },
+      { Id: 't1', Type: 'Audio', Name: 'First <Light>', IndexNumber: 1, Artists: ['Nora', 'Teo'] },
+      { Id: 't2', Type: 'Audio', AlbumArtist: 'Nora Vale', RunTimeTicks: 9 * 600000000 },
     ],
   });
 
@@ -1509,20 +1515,17 @@ test('choosing an album shows its tracks and clicking a track plays it', async (
   assert.equal(http.requests[0].params.get('ParentId'), 'al1');
   assert.equal(document.getElementById('albumTracksSection').style.display, 'block');
   assert.equal(document.getElementById('mainContent').style.display, 'none');
-  assert.equal(
-    document.getElementById('albumTracksTitle').textContent,
-    'Kind of Blue — Miles Davis'
-  );
+  assert.equal(document.getElementById('albumTracksTitle').textContent, 'Glass Avenue — Nora Vale');
   assert.equal(document.getElementById('playAllTracksBtn').disabled, false);
   assert.equal(client.selectedAlbum, album);
   assert.equal(client.albumTracks.length, 2);
 
   const [first, second] = document.getElementById('albumTracksList').children;
-  assert.ok(first.innerHTML.includes('So &lt;What&gt;'));
-  assert.match(first.innerHTML, /Miles, Trane/);
+  assert.ok(first.innerHTML.includes('First &lt;Light&gt;'));
+  assert.match(first.innerHTML, /Nora, Teo/);
   assert.match(second.innerHTML, /track-number">2</);
   assert.match(second.innerHTML, /Track 2/);
-  assert.match(second.innerHTML, /track-artist">Miles Davis</);
+  assert.match(second.innerHTML, /track-artist">Nora Vale</);
   assert.match(second.innerHTML, /9m/);
 
   second.click();
@@ -1538,10 +1541,12 @@ test('choosing an album shows its tracks and clicking a track plays it', async (
 
 test('playing a track keeps the album view open when the episode picker was never opened', async () => {
   const { client, document, http } = createClient();
-  http.reply = () => ({ Items: [{ Id: 't1', Type: 'Audio', Name: 'So What', IndexNumber: 1 }] });
+  http.reply = () => ({
+    Items: [{ Id: 't1', Type: 'Audio', Name: 'First Light', IndexNumber: 1 }],
+  });
 
   client
-    .createMusicItemElement({ Id: 'al1', Type: 'MusicAlbum', Name: 'Kind of Blue' }, 'album')
+    .createMusicItemElement({ Id: 'al1', Type: 'MusicAlbum', Name: 'Glass Avenue' }, 'album')
     .click();
   await flush();
   document.getElementById('albumTracksList').children[0].click();
@@ -1569,7 +1574,7 @@ test('an album without tracks or with a failed request says so', async () => {
 
 test('songs play directly from the music list', () => {
   const { client, posted } = createClient();
-  const song = { Id: 't1', Type: 'Audio', Name: 'So What' };
+  const song = { Id: 't1', Type: 'Audio', Name: 'First Light' };
 
   client.createMusicItemElement(song, 'song').click();
   button(client.createMusicItemElement(song, 'song'), '.media-action-btn', 'open-jellyfin').click();
@@ -1588,7 +1593,7 @@ test('play all sends every album track to the plugin as one playlist', () => {
   assert.equal(posted.length, 0, 'nothing to play before tracks are loaded');
 
   client.albumTracks = [
-    { Id: 't1', Type: 'Audio', Name: 'So What' },
+    { Id: 't1', Type: 'Audio', Name: 'First Light' },
     { Type: 'Audio', Name: 'No id' },
     { Id: 't3', Type: 'Audio' },
   ];
@@ -1599,7 +1604,7 @@ test('play all sends every album track to the plugin as one playlist', () => {
       name: 'play-media-list',
       data: {
         items: [
-          { streamUrl: streamUrl('Audio', 't1'), title: 'So What' },
+          { streamUrl: streamUrl('Audio', 't1'), title: 'First Light' },
           { streamUrl: streamUrl('Audio', 't3'), title: 'Unknown Title' },
         ],
       },
@@ -1810,7 +1815,7 @@ test('movie and episode cards get Watched and Favorite toggles, pressed as on th
   const movie = client.createMediaItemElement({
     Id: 'm1',
     Type: 'Movie',
-    Name: 'Heat',
+    Name: 'Quiet Harbor',
     UserData: { Played: true, IsFavorite: false },
   });
 
@@ -1833,7 +1838,7 @@ test('series and music get only Favorite, and items without user data get no tog
     { Id: 'a1', Type: 'MusicAlbum', UserData: userData },
     'album'
   );
-  const bare = client.createMediaItemElement({ Id: 'm2', Type: 'Movie', Name: 'Ronin' });
+  const bare = client.createMediaItemElement({ Id: 'm2', Type: 'Movie', Name: 'Paper Kite' });
 
   assert.deepEqual(
     toggles(seriesCard).map((b) => b.dataset.toggle),
@@ -1855,7 +1860,7 @@ test('Watched clears on the server, shows the answer and tells the plugin', asyn
   const item = {
     Id: 'm1',
     Type: 'Movie',
-    Name: 'Heat',
+    Name: 'Quiet Harbor',
     UserData: { Played: true, IsFavorite: false },
   };
   const card = client.createMediaItemElement(item);

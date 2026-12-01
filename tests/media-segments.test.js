@@ -1204,8 +1204,6 @@ test('Cmd+Shift+K outside a segment stays silent', async () => {
 const seg = (type, start, end) => ({ id: `${type}-${start}`, type, start, end });
 
 test("the chapters are the segments alone, the file's own being replaced", () => {
-  // MobLand S2E01: the file's chapters (Chapter 01, Intro at 0:13, Chapter 03,
-  // Credits) are replaced by Intro Skipper's recap, intro and credits.
   const chapters = segmentChapters(
     [seg('Intro', 569.167, 597.387), seg('Outro', 2886.63, 2934.597), seg('Recap', 0, 96.013)],
     2934.6,
