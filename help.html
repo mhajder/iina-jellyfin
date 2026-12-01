@@ -163,6 +163,16 @@
         ends, continuing into the next season.
       </li>
       <li>
+        <strong>Skip intro and credits</strong>: during an intro, recap, credits, preview or
+        commercial, a <strong>Skip</strong> button appears over the video. Click it or press
+        <kbd>⌘⇧K</kbd>. When the credits run to the end and another episode is queued, it reads
+        <strong>Next Episode</strong>, or <strong>Play Next</strong> when something else follows in
+        the playlist. Each kind can also be skipped automatically, after a 5-second countdown with a
+        <strong>Cancel</strong> button, and marked as chapters (shown on the seek bar with IINA's
+        chapter-position setting on). Needs Jellyfin 10.10 or newer with a segment plugin such as
+        Intro Skipper on the server.
+      </li>
+      <li>
         <strong>Audio and subtitles</strong>: the audio in your most preferred language is selected.
         Subtitles are turned on only when you prefer another language over the audio's; with
         <strong>Always show subtitles</strong>, also in the audio's own language.
@@ -179,6 +189,10 @@
       <li><strong>Download Jellyfin Subtitles</strong>: download the subtitle files again.</li>
       <li><strong>Set Jellyfin Title</strong>: fetch the title again.</li>
       <li><strong>Show Jellyfin Browser</strong> (<kbd>⌘⇧J</kbd>): open the browser.</li>
+      <li>
+        <strong>Skip Intro/Credits</strong> (<kbd>⌘⇧K</kbd>): jump past the intro, recap, credits,
+        preview or commercial playing now, also during an automatic-skip countdown.
+      </li>
       <li>
         <strong>Jellyfin Version</strong>: only for items with several versions in Jellyfin (for
         example 4K and 1080p). Switches version and keeps your position.
@@ -229,6 +243,13 @@
       Check that <strong>Sync playback progress with Jellyfin</strong> is on. Progress goes to the
       account whose API key is in the link, unless <strong>Report to my signed-in account</strong>
       is on.
+    </p>
+
+    <h3>No Skip Intro button appears</h3>
+    <p>
+      The intro and credits times come from the Jellyfin server, not from IINA. The server needs
+      Jellyfin 10.10 or newer and a plugin that detects them, such as Intro Skipper. After
+      installing the plugin, run its detection task in Jellyfin's Scheduled Tasks.
     </p>
 
     <h3>Reporting a problem</h3>

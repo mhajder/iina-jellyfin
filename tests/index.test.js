@@ -173,6 +173,20 @@ function loadPlugin({ prefs = {}, respond = defaultRespond, window, openResult =
   const sidebar = createView();
   const standaloneWindow = createView();
   const global = createView();
+  const overlay = {
+    ...createView(),
+    visible: false,
+    clickable: false,
+    show() {
+      this.visible = true;
+    },
+    hide() {
+      this.visible = false;
+    },
+    setClickable(clickable) {
+      this.clickable = clickable;
+    },
+  };
 
   const iina = {
     core,
@@ -195,6 +209,7 @@ function loadPlugin({ prefs = {}, respond = defaultRespond, window, openResult =
     preferences,
     mpv,
     sidebar,
+    overlay,
     global,
     standaloneWindow,
   };
@@ -233,6 +248,7 @@ function loadPlugin({ prefs = {}, respond = defaultRespond, window, openResult =
     findMenuItem,
     externalOpens,
     sidebar,
+    overlay,
     standaloneWindow,
     global,
     emit,
@@ -259,14 +275,20 @@ const withServers = (servers, activeId = servers[0]?.id) => ({
 
 // Menu
 
-test('the plugin menu offers subtitles, title and the browser on Cmd+Shift+J', () => {
+test('the plugin menu offers subtitles, title, the browser on Cmd+Shift+J and skip on Cmd+Shift+K', () => {
   const plugin = loadPlugin();
 
   assert.deepEqual(
     plugin.menuState.items.map((item) => item.title),
-    ['Download Jellyfin Subtitles', 'Set Jellyfin Title', 'Show Jellyfin Browser']
+    [
+      'Download Jellyfin Subtitles',
+      'Set Jellyfin Title',
+      'Show Jellyfin Browser',
+      'Skip Intro/Credits',
+    ]
   );
   assert.equal(plugin.findMenuItem('Show Jellyfin Browser').options.keyBinding, 'Meta+Shift+j');
+  assert.equal(plugin.findMenuItem('Skip Intro/Credits').options.keyBinding, 'Meta+Shift+k');
 });
 
 test('downloading subtitles from the menu without Jellyfin media says so', () => {
@@ -1184,5 +1206,312 @@ test('a file that is not a Jellyfin item removes the version submenu', async () 
   plugin.emit('iina.file-loaded', '/Users/me/Videos/movie.mp4');
 
   assert.equal(plugin.findMenuItem('Jellyfin Version'), undefined);
-  assert.equal(plugin.menuState.items.length, 3);
+  assert.equal(plugin.menuState.items.length, 4);
+});
+
+// Skip intro and credits
+
+const introSegments = (url) =>
+  url.includes('/MediaSegments/')
+    ? {
+        statusCode: 200,
+        data: { Items: [{ Id: 'i1', Type: 'Intro', StartTicks: 10e7, EndTicks: 60e7 }] },
+      }
+    : defaultRespond(url);
+
+test('the player window loads the skip button overlay', () => {
+  const plugin = loadPlugin();
+  plugin.loadSidebar();
+
+  assert.deepEqual(plugin.overlay.loaded, ['src/ui/overlay/skip-button.html']);
+});
+
+test('the skip button handlers are registered once IINA reports the overlay loaded', () => {
+  const plugin = loadPlugin();
+  plugin.loadSidebar();
+  // Registering right after loadFile() would be ignored by IINA.
+  assert.equal(plugin.overlay.handlers.skip, undefined);
+
+  plugin.emit('iina.plugin-overlay-loaded');
+
+  for (const name of ['skip', 'cancel', 'shown', 'ready']) {
+    assert.equal(typeof plugin.overlay.handlers[name], 'function', name);
+  }
+});
+
+test('a Jellyfin file asks the server for all five skippable segment types', async () => {
+  const plugin = loadPlugin({
+    prefs: { skip_intro_credits_enabled: true, skip_segments_enabled: true },
+  });
+
+  plugin.emit('iina.file-loaded', videoUrl(MOVIE));
+  await flush();
+
+  const request = plugin.gets.find((url) => url.includes('/MediaSegments/'));
+  assert.ok(request.startsWith(`${SERVER}/MediaSegments/${MOVIE}?`));
+  for (const type of ['Intro', 'Outro', 'Recap', 'Preview', 'Commercial']) {
+    assert.ok(request.includes(`includeSegmentTypes=${type}`));
+  }
+});
+
+test('with skip intro and credits turned off, no segments are requested', async () => {
+  const plugin = loadPlugin({
+    prefs: {
+      skip_intro_credits_enabled: false,
+      skip_segments_enabled: true,
+      auto_skip_intro: true,
+    },
+  });
+
+  plugin.emit('iina.file-loaded', videoUrl(MOVIE));
+  await flush();
+
+  assert.equal(
+    plugin.gets.some((url) => url.includes('/MediaSegments/')),
+    false
+  );
+});
+
+test('the skip menu item jumps to the end of the intro playing now', async () => {
+  const plugin = loadPlugin({
+    prefs: { skip_intro_credits_enabled: true, skip_segments_enabled: true },
+    respond: introSegments,
+  });
+  plugin.emit('iina.file-loaded', videoUrl(MOVIE));
+  await flush();
+
+  plugin.core.status.position = 30;
+  plugin.findMenuItem('Skip Intro/Credits').action();
+
+  assert.deepEqual(plugin.seeks, [60]);
+});
+
+test('the skip menu item does nothing outside a segment', async () => {
+  const plugin = loadPlugin({
+    prefs: { skip_intro_credits_enabled: true, skip_segments_enabled: true },
+    respond: introSegments,
+  });
+  plugin.emit('iina.file-loaded', videoUrl(MOVIE));
+  await flush();
+
+  plugin.core.status.position = 120;
+  plugin.findMenuItem('Skip Intro/Credits').action();
+
+  assert.deepEqual(plugin.seeks, []);
+});
+
+test('the segments of a file are forgotten when it ends', async () => {
+  const plugin = loadPlugin({
+    prefs: { skip_intro_credits_enabled: true, skip_segments_enabled: true },
+    respond: introSegments,
+  });
+  plugin.emit('iina.file-loaded', videoUrl(MOVIE));
+  await flush();
+
+  plugin.emit('mpv.end-file');
+  plugin.core.status.position = 30;
+  plugin.findMenuItem('Skip Intro/Credits').action();
+
+  assert.deepEqual(plugin.seeks, []);
+});
+
+test('with the button and auto-skip off, segments are still loaded for Cmd+Shift+K', async () => {
+  const plugin = loadPlugin({
+    prefs: { skip_intro_credits_enabled: true, skip_segments_enabled: false },
+    respond: introSegments,
+  });
+
+  plugin.emit('iina.file-loaded', videoUrl(MOVIE));
+  await flush();
+
+  plugin.core.status.position = 30;
+  plugin.findMenuItem('Skip Intro/Credits').action();
+
+  assert.deepEqual(plugin.seeks, [60]);
+});
+
+// Two versions of MOVIE: MOVIE itself and OTHER, with these runtimes in seconds.
+const twoVersions =
+  (movieSeconds, otherSeconds, { itemSegments = false } = {}) =>
+  (url) => {
+    if (url.includes('/PlaybackInfo')) {
+      return {
+        statusCode: 200,
+        data: {
+          PlaySessionId: 'ps',
+          MediaSources: [
+            { Id: MOVIE, RunTimeTicks: movieSeconds * 1e7 },
+            { Id: OTHER, RunTimeTicks: otherSeconds * 1e7 },
+          ],
+        },
+      };
+    }
+    if (itemSegments && url.includes(`/MediaSegments/${MOVIE}?`)) return introSegments(url);
+    return defaultRespond(url);
+  };
+
+const SEGMENT_PREFS = { skip_intro_credits_enabled: true, skip_segments_enabled: true };
+
+test('a version in the URL gets the segments of that version', async () => {
+  const plugin = loadPlugin({ prefs: SEGMENT_PREFS, respond: twoVersions(3600, 3601) });
+
+  plugin.emit('iina.file-loaded', videoUrl(MOVIE, `&MediaSourceId=${OTHER}`));
+  await flush();
+
+  const requests = plugin.gets.filter((url) => url.includes('/MediaSegments/'));
+  assert.ok(requests[0].startsWith(`${SERVER}/MediaSegments/${OTHER}?`));
+  // Without segments of its own (404 here), the same cut falls back to the item's.
+  assert.ok(requests[1].startsWith(`${SERVER}/MediaSegments/${MOVIE}?`));
+});
+
+test("a version of the same cut uses the item's segments when it has none", async () => {
+  const plugin = loadPlugin({
+    prefs: SEGMENT_PREFS,
+    respond: twoVersions(3600, 3602, { itemSegments: true }),
+  });
+  plugin.emit('iina.file-loaded', videoUrl(MOVIE, `&MediaSourceId=${OTHER}`));
+  await flush();
+
+  plugin.core.status.position = 30;
+  plugin.findMenuItem('Skip Intro/Credits').action();
+  assert.deepEqual(plugin.seeks, [60]);
+});
+
+test("a different cut never uses the item's segment times", async () => {
+  // The extended cut runs 10 minutes longer than the scanned theatrical one.
+  const plugin = loadPlugin({
+    prefs: SEGMENT_PREFS,
+    respond: twoVersions(3600, 4200, { itemSegments: true }),
+  });
+  plugin.emit('iina.file-loaded', videoUrl(MOVIE, `&MediaSourceId=${OTHER}`));
+  await flush();
+
+  const requests = plugin.gets.filter((url) => url.includes('/MediaSegments/'));
+  assert.equal(requests.length, 1, "only the version's own segments are asked for");
+  plugin.core.status.position = 30;
+  plugin.findMenuItem('Skip Intro/Credits').action();
+  assert.deepEqual(plugin.seeks, []);
+});
+
+test('versions with unknown runtimes are not taken to be the same cut', async () => {
+  const plugin = loadPlugin({
+    prefs: SEGMENT_PREFS,
+    respond: twoVersions(0, 3600, { itemSegments: true }),
+  });
+  plugin.emit('iina.file-loaded', videoUrl(MOVIE, `&MediaSourceId=${OTHER}`));
+  await flush();
+
+  assert.equal(plugin.gets.filter((url) => url.includes('/MediaSegments/')).length, 1);
+});
+
+test('turning skip intro and credits off during playback stops the shortcut at once', async () => {
+  const plugin = loadPlugin({
+    prefs: { skip_intro_credits_enabled: true, skip_segments_enabled: true },
+    respond: introSegments,
+  });
+  plugin.emit('iina.file-loaded', videoUrl(MOVIE));
+  await flush();
+
+  plugin.store.set('skip_intro_credits_enabled', false);
+  plugin.core.status.position = 30;
+  plugin.findMenuItem('Skip Intro/Credits').action();
+
+  assert.deepEqual(plugin.seeks, []);
+});
+
+// Segment chapters
+
+const CHAPTER_PREFS = { skip_intro_credits_enabled: true, segment_chapters_enabled: true };
+
+function preloadFile(plugin, url) {
+  plugin.mpvProps.set('path', url);
+  plugin.mpvProps.set('duration', 1400);
+  plugin.mpvProps.set('chapter-list', [{ title: 'Opening', time: 0 }]);
+}
+
+test("segments replace the file's chapters before IINA reads the chapter list", async () => {
+  const plugin = loadPlugin({ prefs: CHAPTER_PREFS, respond: introSegments });
+  preloadFile(plugin, videoUrl(MOVIE));
+  let released = false;
+
+  await plugin.hooks.on_preloaded(() => {
+    released = true;
+  });
+
+  assert.ok(released, 'the load continues');
+  // Built inside the plugin's vm context, so compared as plain data.
+  // The file's own "Opening" chapter is replaced.
+  assert.deepEqual(JSON.parse(JSON.stringify(plugin.mpvProps.get('chapter-list'))), [
+    { title: 'Start', time: 0 },
+    { title: 'Intro', time: 10 },
+    { title: 'Intro end', time: 60 },
+  ]);
+});
+
+test('the skip button reuses the segments fetched for the chapters', async () => {
+  const plugin = loadPlugin({ prefs: CHAPTER_PREFS, respond: introSegments });
+  preloadFile(plugin, videoUrl(MOVIE));
+
+  await plugin.hooks.on_preloaded(() => {});
+  plugin.emit('iina.file-loaded', videoUrl(MOVIE));
+  await flush();
+
+  assert.equal(plugin.gets.filter((url) => url.includes('/MediaSegments/')).length, 1);
+  plugin.core.status.position = 30;
+  plugin.findMenuItem('Skip Intro/Credits').action();
+  assert.deepEqual(plugin.seeks, [60]);
+});
+
+test('without the chapters setting the chapter list is left alone', async () => {
+  for (const prefs of [
+    { skip_intro_credits_enabled: true, segment_chapters_enabled: false },
+    { skip_intro_credits_enabled: false, segment_chapters_enabled: true },
+  ]) {
+    const plugin = loadPlugin({ prefs, respond: introSegments });
+    preloadFile(plugin, videoUrl(MOVIE));
+    let released = false;
+
+    await plugin.hooks.on_preloaded(() => {
+      released = true;
+    });
+
+    assert.ok(released);
+    assert.deepEqual(plugin.mpvProps.get('chapter-list'), [{ title: 'Opening', time: 0 }]);
+    assert.equal(plugin.gets.filter((url) => url.includes('/MediaSegments/')).length, 0);
+  }
+});
+
+test('a file that is not a Jellyfin item is loaded without asking for segments', async () => {
+  const plugin = loadPlugin({ prefs: CHAPTER_PREFS, respond: introSegments });
+  preloadFile(plugin, '/Users/me/Videos/movie.mp4');
+  let released = false;
+
+  await plugin.hooks.on_preloaded(() => {
+    released = true;
+  });
+
+  assert.ok(released);
+  assert.equal(plugin.gets.length, 0);
+});
+
+test('a slow segment request does not hold the file back', async () => {
+  const plugin = loadPlugin({
+    prefs: CHAPTER_PREFS,
+    respond: (url) =>
+      url.includes('/MediaSegments/') ? new Promise(() => {}) : defaultRespond(url),
+  });
+  preloadFile(plugin, videoUrl(MOVIE));
+  let released = false;
+
+  const hook = plugin.hooks.on_preloaded(() => {
+    released = true;
+  });
+  await flush();
+  assert.equal(released, false);
+
+  plugin.runTimers();
+  await hook;
+
+  assert.ok(released, 'the load continues after the time limit');
+  assert.deepEqual(plugin.mpvProps.get('chapter-list'), [{ title: 'Opening', time: 0 }]);
 });

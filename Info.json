@@ -12,6 +12,7 @@
   "permissions": [
     "show-osd",
     "show-alert",
+    "video-overlay",
     "network-request",
     "file-system"
   ],
@@ -36,7 +37,15 @@
     "auto_login_enabled": true,
     "autoplay_next_episode": true,
     "sync_playback_progress": true,
-    "use_connected_account": false
+    "use_connected_account": false,
+    "skip_intro_credits_enabled": true,
+    "skip_segments_enabled": true,
+    "auto_skip_intro": false,
+    "auto_skip_outro": false,
+    "auto_skip_preview": false,
+    "auto_skip_commercial": false,
+    "auto_skip_countdown": true,
+    "segment_chapters_enabled": false
   },
   "ghRepo": "mhajder/iina-jellyfin",
   "ghVersion": 19

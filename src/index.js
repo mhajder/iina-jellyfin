@@ -10,6 +10,7 @@ const { createServerSessionStore } = require('./lib/server-session-store.js');
 const { createPlaybackTrackingManager } = require('./lib/playback-tracking.js');
 const { createAutoplayManager } = require('./lib/autoplay-manager.js');
 const { createMediaActionsManager, mediaTitleOption } = require('./lib/media-actions.js');
+const { createMediaSegmentsManager, segmentChapters } = require('./lib/media-segments.js');
 const {
   withMediaSourceId,
   listVersions,
@@ -26,6 +27,7 @@ const {
   preferences,
   mpv,
   sidebar,
+  overlay,
   global,
   standaloneWindow,
 } = iina;
@@ -66,6 +68,7 @@ const {
   isJellyfinUrl,
   fetchPlaybackInfo: fetchPlaybackInfoUncached,
   fetchItemMetadata: fetchItemMetadataUncached,
+  fetchMediaSegments: fetchMediaSegmentsUncached,
   secondsToTicks,
   ticksToSeconds,
 } = createJellyfinApi({
@@ -102,6 +105,9 @@ function sharedPerFile(kind, fetcher) {
 
 const fetchPlaybackInfo = sharedPerFile('playback-info', fetchPlaybackInfoUncached);
 const fetchItemMetadata = sharedPerFile('metadata', fetchItemMetadataUncached);
+// Shared by the chapter marks set before the file loads and the skip button
+// started once it has.
+const fetchMediaSegments = sharedPerFile('media-segments', fetchMediaSegmentsUncached);
 
 // The webviews cannot read preferences, so the debug_logging flag travels with
 // the client identity they request on load.
@@ -136,6 +142,8 @@ const {
   markTrackedFileEnded,
   handlePauseChange,
   getCurrentPlaybackSession,
+  whenResumeSettled,
+  finishCurrentItem,
 } = createPlaybackTrackingManager({
   core,
   http,
@@ -185,11 +193,96 @@ const {
   log: debugLog,
 });
 
+const mediaSegments = createMediaSegmentsManager({
+  core,
+  overlay,
+  preferences,
+  fetchMediaSegments,
+  ticksToSeconds,
+  // Segments wait for the resume seek, and a skip over credits that run to
+  // the end marks the item watched before mpv ends the file.
+  whenResumeSettled,
+  onSkipToEnd: finishCurrentItem,
+  // Credits that run to the end offer "Next Episode" for the episode autoplay
+  // queued, and "Play Next" for any other later playlist entry (a movie or a
+  // track from a list may follow, which is not an episode).
+  // A version without segments of its own uses the item's only if it is the
+  // same cut.
+  sameCut: isSameCut,
+  hasNextItem: () => {
+    // A looping file starts over at its end instead of going on to the next.
+    const loopFile = mpv.getString('loop-file');
+    if (loopFile && loopFile !== 'no') return null;
+    // keep-open=always (IINA's "play next item automatically" off) stops at
+    // the end of every file, so nothing plays next on its own.
+    if (mpv.getString('keep-open') === 'always') return null;
+    if (isQueued()) return 'episode';
+    const count = mpv.getNumber('playlist-count');
+    if (mpv.getNumber('playlist-pos') < count - 1) return 'item';
+    // A looping playlist goes on from its last entry to its first.
+    const loop = mpv.getString('loop-playlist');
+    return count > 1 && loop && loop !== 'no' ? 'item' : null;
+  },
+  log: debugLog,
+});
+
+/** An item id in one form, so a GUID with dashes or in upper case still matches. */
+function normalizeItemId(id) {
+  return String(id || '')
+    .replace(/-/g, '')
+    .toLowerCase();
+}
+
+/** A Jellyfin item id: 32 hex digits, or a GUID with dashes. */
+function isItemGuid(id) {
+  return /^[0-9a-f]{32}$/.test(normalizeItemId(id));
+}
+
+// Versions whose runtimes differ by more than this are different cuts.
+const SAME_CUT_MARGIN_SECONDS = 3;
+
+/**
+ * Whether the version `versionId` is the same cut as the item `itemId`: both
+ * runtimes, from the item's PlaybackInfo (which lists every version), known
+ * and within SAME_CUT_MARGIN_SECONDS. Unknown counts as not the same.
+ */
+async function isSameCut(serverBase, versionId, itemId, apiKey) {
+  const playbackInfo = await fetchPlaybackInfo(serverBase, itemId, apiKey);
+  const sources = (playbackInfo && playbackInfo.MediaSources) || [];
+  const runtimeOf = (id) => {
+    const source = sources.find((s) => normalizeItemId(s.Id) === normalizeItemId(id));
+    return source && source.RunTimeTicks > 0 ? ticksToSeconds(source.RunTimeTicks) : null;
+  };
+  const version = runtimeOf(versionId);
+  const item = runtimeOf(itemId);
+  if (version === null || item === null) return false;
+  return Math.abs(version - item) <= SAME_CUT_MARGIN_SECONDS;
+}
+
+/**
+ * The item whose media segments belong to the file: the version playing
+ * (MediaSourceId), which is its own Jellyfin item with its own segments, with
+ * the item itself to fall back to. Ids that are not item GUIDs, and the
+ * default version's id (the item's own, maybe written differently), use the
+ * item directly.
+ */
+function segmentItemIds(jellyfinInfo) {
+  const versionId =
+    isItemGuid(jellyfinInfo.mediaSourceId) &&
+    normalizeItemId(jellyfinInfo.mediaSourceId) !== normalizeItemId(jellyfinInfo.itemId)
+      ? jellyfinInfo.mediaSourceId
+      : null;
+  return { itemId: versionId || jellyfinInfo.itemId, fallbackItemId: jellyfinInfo.itemId };
+}
+
 /**
  * Handle file loaded event
  */
 function onFileLoaded(fileUrl) {
   debugLog(`File loaded: ${fileUrl}`);
+
+  // The previous file's skip button must not stay up on this one.
+  mediaSegments.stop();
 
   // The first item of a queued list is playing now, so the rest can be added
   flushPendingPlaylistQueue(fileUrl);
@@ -263,6 +356,22 @@ function onFileLoaded(fileUrl) {
       debugLog(`Setting up autoplay for episode (itemId): ${jellyfinInfo.itemId}`);
       resetForNewFile(jellyfinInfo.itemId);
       setupAutoplayForEpisode(jellyfinInfo.serverBase, jellyfinInfo.itemId, jellyfinInfo.apiKey);
+    }
+
+    // Skip intro and credits (Cmd+Shift+K, the button and auto-skip) from the
+    // server's media segments. The shortcut works with the button and
+    // auto-skip both off, so only the feature's own switch decides.
+    if (preferences.get('skip_intro_credits_enabled')) {
+      const { itemId: segmentsItemId, fallbackItemId } = segmentItemIds(jellyfinInfo);
+      debugLog(`Loading media segments for: ${segmentsItemId}`);
+      // Where IINA started the file: past 0 when IINA resumed it itself.
+      const playerStart = mpv.getNumber('time-pos');
+      debugLog(`File started at ${playerStart}s`);
+      mediaSegments.start(jellyfinInfo.serverBase, segmentsItemId, jellyfinInfo.apiKey, {
+        fallbackItemId,
+        startPosition: switchPosition,
+        playerStart,
+      });
     }
 
     // Only auto-download if enabled
@@ -526,6 +635,11 @@ function buildMenu(versions, { update = false } = {}) {
       // IINA's own "cycle subtitles backward" shortcut.
       { keyBinding: 'Meta+Shift+j' }
     )
+  );
+  // Does nothing outside an intro, recap, credits, preview or commercial
+  // segment, and only says why while the resume seek is still landing.
+  menu.addItem(
+    menu.item('Skip Intro/Credits', () => mediaSegments.skip(), { keyBinding: 'Meta+Shift+k' })
   );
 
   // Only items with more than one version get the submenu.
@@ -798,6 +912,62 @@ mpv.addHook('on_load', 50, async (next) => {
   }
 });
 
+// How long loading waits for the media segments to mark them as chapters.
+// The marks are a nicety: a slow server must not hold back playback.
+const SEGMENT_CHAPTERS_WAIT_MS = 1500;
+
+function withinTime(promise, ms) {
+  let timer = null;
+  const timeout = new Promise((resolve) => {
+    timer = setTimeout(() => resolve(null), ms);
+  });
+  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+}
+
+// Replaces the file's chapters with the intro, credits and other segments, so
+// IINA lists them and, with its chapter-position setting on, marks them on
+// the seek bar. It has to happen here: mpv has read the file's own chapters
+// (which this replaces) by on_preloaded,
+// and IINA reads the chapter list once, when the file has loaded (later
+// changes are not shown). IINA only waits for next() when the callback is an
+// async function.
+mpv.addHook('on_preloaded', 50, async (next) => {
+  try {
+    if (
+      !preferences.get('skip_intro_credits_enabled') ||
+      !preferences.get('segment_chapters_enabled')
+    ) {
+      return;
+    }
+    const jellyfinInfo = parseJellyfinUrl(mpv.getString('path'));
+    if (!jellyfinInfo) return;
+
+    const { itemId, fallbackItemId } = segmentItemIds(jellyfinInfo);
+    const segments = await withinTime(
+      mediaSegments.loadSegments(jellyfinInfo.serverBase, itemId, jellyfinInfo.apiKey, {
+        fallbackItemId,
+      }),
+      SEGMENT_CHAPTERS_WAIT_MS
+    );
+    if (!segments) {
+      debugLog('Media segments too slow to mark as chapters, loading without them');
+      return;
+    }
+
+    // Replaces the file's own chapters; without segments they stay.
+    const chapters = segmentChapters(segments, mpv.getNumber('duration'));
+    if (!chapters) return;
+    mpv.set('chapter-list', chapters);
+    debugLog(
+      `Marked ${segments.length} media segment(s) as chapters (${chapters.length} in total)`
+    );
+  } catch (error) {
+    debugLog(`Could not mark the media segments as chapters: ${error.message}`);
+  } finally {
+    next();
+  }
+});
+
 // Position is sampled by the playback tracking tick. IINA does not observe
 // mpv's time-pos property, so there is no mpv.time-pos.changed event to
 // subscribe to — it drives its own time display from a periodic timer.
@@ -807,6 +977,7 @@ event.on('mpv.pause.changed', handlePauseChange);
 
 // Handle file ending (includes both natural end and replacement)
 event.on('mpv.end-file', () => {
+  mediaSegments.stop();
   invalidatePendingResults();
   forgetItemRequests();
   cancelPendingSetup();
@@ -843,11 +1014,21 @@ event.on('mpv.end-file', () => {
 event.on('iina.window-will-close', () => {
   debugLog('Window closing, stopping playback tracking');
   stopPlaybackTracking();
+  mediaSegments.stop();
+});
+
+// The skip button page has loaded: only now does IINA accept its message
+// handlers (overlay.onMessage() before this is silently ignored).
+event.on('iina.plugin-overlay-loaded', () => {
+  mediaSegments.onOverlayLoaded();
 });
 
 // Initialize sidebar when window is loaded
 event.on('iina.window-loaded', () => {
   sidebar.loadFile('src/ui/sidebar/index.html');
+
+  // Its message handlers are registered once the page has loaded, below.
+  overlay.loadFile('src/ui/overlay/skip-button.html');
 
   // Set up message handler for sidebar playback requests
   sidebar.onMessage('play-media', handlePlayMedia);

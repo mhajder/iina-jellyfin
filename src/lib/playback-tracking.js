@@ -33,6 +33,11 @@ function createPlaybackTrackingManager({
   // until the first progress report has already overwritten the position.
   let pendingStopReport = null;
   const STOP_REPORT_WAIT_MS = 3000;
+  // Settles once the file's resume seek has been issued (with its target) or
+  // it is known there will be none (null). Until then the file plays from 0,
+  // and other features must not act on that position: an intro at 0 would
+  // be auto-skipped and its seek could land after the resume seek.
+  let resumeGate = settledGate(null);
 
   function waitForStopReportOf(serverBase, itemId) {
     const pending = pendingStopReport;
@@ -76,6 +81,23 @@ function createPlaybackTrackingManager({
     return currentPlaybackSession.resumePosition ?? null;
   }
 
+  function settledGate(value) {
+    return { promise: Promise.resolve(value), resolve() {} };
+  }
+
+  function openGate() {
+    let resolve;
+    const promise = new Promise((done) => {
+      resolve = done;
+    });
+    return { promise, resolve };
+  }
+
+  /** Resolves with the resume seek target, or null when there is none. */
+  function whenResumeSettled() {
+    return resumeGate.promise;
+  }
+
   const PLAYBACK_TICK_INTERVAL = 1000;
   const PROGRESS_REPORT_TICKS = 10;
   const WATCHED_THRESHOLD = 0.95;
@@ -115,11 +137,12 @@ function createPlaybackTrackingManager({
     }
   }
 
-  async function resumeFromJellyfin(serverBase, itemId, apiKey) {
+  async function resumeFromJellyfin(serverBase, itemId, apiKey, gate) {
     // The session this resume belongs to. The user can load another file while
     // the metadata request or the 1s delay is still pending — seeking then
     // would jump the *new* file to this item's resume position.
     const session = currentPlaybackSession;
+    let seekScheduled = false;
 
     try {
       await waitForStopReportOf(serverBase, itemId);
@@ -142,7 +165,9 @@ function createPlaybackTrackingManager({
         return;
       }
 
+      seekScheduled = true;
       setTimeout(() => {
+        let seekTarget = null;
         try {
           // After the file ended, the player already shows the next one.
           if (currentPlaybackSession !== session || trackedFileEnded) {
@@ -152,6 +177,7 @@ function createPlaybackTrackingManager({
 
           log(`Resuming playback at ${resumePosition.toFixed(1)}s`);
           core.seekTo(resumePosition);
+          seekTarget = resumePosition;
 
           if (preferences.get('show_notifications')) {
             const minutes = Math.floor(resumePosition / 60);
@@ -160,10 +186,14 @@ function createPlaybackTrackingManager({
           }
         } catch (error) {
           log(`Error seeking to resume position: ${error.message}`);
+        } finally {
+          gate.resolve(seekTarget);
         }
       }, 1000);
     } catch (error) {
       log(`Error resuming from Jellyfin: ${error.message}`);
+    } finally {
+      if (!seekScheduled) gate.resolve(null);
     }
   }
 
@@ -370,6 +400,11 @@ function createPlaybackTrackingManager({
       return;
     }
 
+    // Opened before the first await, so a caller in the same tick waits for
+    // this file's resume seek rather than the previous file's.
+    const gate = openGate();
+    resumeGate = gate;
+
     log(`Starting playback tracking for item: ${itemId}`);
 
     const requestId = ++sessionRequestCounter;
@@ -394,6 +429,7 @@ function createPlaybackTrackingManager({
       // request was in flight — installing this session now would report
       // progress for the wrong item.
       log(`Playback tracking for ${itemId} is stale, not starting`);
+      gate.resolve(null);
       return;
     }
 
@@ -411,9 +447,10 @@ function createPlaybackTrackingManager({
 
     reportPlaybackStart(serverBase, itemId, apiKey, playSessionId, mediaSourceId);
     if (startPosition === null) {
-      resumeFromJellyfin(serverBase, itemId, apiKey);
+      resumeFromJellyfin(serverBase, itemId, apiKey, gate);
     } else {
       log(`Playback already at ${startPosition}s, not seeking to the resume point`);
+      gate.resolve(null);
     }
 
     try {
@@ -443,7 +480,7 @@ function createPlaybackTrackingManager({
 
       try {
         const position = samplePosition();
-        if (position !== null) {
+        if (position !== null && !currentPlaybackSession.skippedToEnd) {
           lastKnownPosition = position;
         }
 
@@ -530,7 +567,7 @@ function createPlaybackTrackingManager({
 
     try {
       const position = samplePosition();
-      if (position !== null) {
+      if (position !== null && !currentPlaybackSession.skippedToEnd) {
         lastKnownPosition = position;
       }
 
@@ -562,6 +599,33 @@ function createPlaybackTrackingManager({
   }
 
   /**
+   * A skip jumped to the end of the file (credits that run to the end). mpv
+   * can end the file before the tick samples a position near the end, so the
+   * watched state and the end position are recorded here instead.
+   */
+  function finishCurrentItem() {
+    const session = currentPlaybackSession;
+    if (!session || trackedFileEnded) return;
+
+    const duration = session.duration || core.status.duration;
+    if (duration) {
+      // Until the seek lands mpv still reports the old position; the tick
+      // and the stop report must not take it back to the skipped segment.
+      session.skippedToEnd = true;
+      session.skippedFrom = core.status.position;
+      session.duration = duration;
+      lastKnownPosition = duration;
+      hasStartedPlayback = true;
+    }
+
+    if (!session.hasReportedWatched) {
+      log('Skipped to the end, marking as watched');
+      session.hasReportedWatched = true;
+      markAsWatched(session.serverBase, session.itemId, session.apiKey);
+    }
+  }
+
+  /**
    * The tracked file ended but its stop report waits for the next file. Freeze
    * the last sampled position so the tick cannot overwrite it with the next
    * file's.
@@ -581,6 +645,11 @@ function createPlaybackTrackingManager({
   // How far before the end a seek must land to count as watching again,
   // rather than the end-of-file jitter that ended the session.
   const SEEK_BACK_MARGIN = 2;
+  // After a skip to the end: how far from the skip's starting position mpv's
+  // stale position can drift while the seek lands, and how many ticks to
+  // wait for it before taking a position there as the viewer's own.
+  const SKIP_STALE_MARGIN = 10;
+  const SKIP_LANDING_MAX_TICKS = 10;
   let seekBackTimer = null;
 
   function cancelSeekBackWatch() {
@@ -598,12 +667,32 @@ function createPlaybackTrackingManager({
   function watchForSeekBack(finished, duration) {
     cancelSeekBackWatch();
     const { serverBase, itemId, apiKey, mediaSourceId } = finished;
+    // After a skip to the end, mpv can still report the skipped segment's
+    // position until the seek lands; that is not the viewer seeking back.
+    // A position away from where the skip started is: the viewer may seek
+    // back before the end was ever sampled. Close to it the two cannot be
+    // told apart, so that waits a few ticks for the seek to land.
+    let reachedEnd = !finished.skippedToEnd;
+    const skippedFrom = finished.skippedFrom;
+    let waitedTicks = 0;
     const timer = setInterval(() => {
       // A tick already queued when the watch was cancelled.
       if (seekBackTimer !== timer) return;
       try {
         const position = core.status.position;
-        if (!(position > 0) || duration - position <= SEEK_BACK_MARGIN) return;
+        if (!(position > 0)) return;
+        if (duration - position <= SEEK_BACK_MARGIN) {
+          reachedEnd = true;
+          return;
+        }
+        if (!reachedEnd) {
+          const stale =
+            typeof skippedFrom === 'number' &&
+            Math.abs(position - skippedFrom) <= SKIP_STALE_MARGIN &&
+            waitedTicks++ < SKIP_LANDING_MAX_TICKS;
+          if (stale) return;
+          reachedEnd = true;
+        }
 
         cancelSeekBackWatch();
         log(`Seek back to ${position}s after the end, tracking ${itemId} again`);
@@ -624,6 +713,11 @@ function createPlaybackTrackingManager({
     // even when there is no session to stop yet.
     sessionRequestCounter++;
     cancelSeekBackWatch();
+    // Nothing will seek this file any more; waiters must not hang. A start
+    // that opens no gate of its own (sync turned off) must not hand out this
+    // file's resume target to the next file.
+    resumeGate.resolve(null);
+    resumeGate = settledGate(null);
 
     if (currentPlaybackSession) {
       stopPlaybackTick();
@@ -631,7 +725,7 @@ function createPlaybackTrackingManager({
       const { serverBase, itemId, apiKey, playSessionId, mediaSourceId } = currentPlaybackSession;
 
       let finalPosition = lastKnownPosition;
-      if (!trackedFileEnded) {
+      if (!trackedFileEnded && !currentPlaybackSession.skippedToEnd) {
         try {
           const position = samplePosition();
           if (position !== null) {
@@ -693,6 +787,8 @@ function createPlaybackTrackingManager({
     handlePauseChange,
     markAsWatched,
     getCurrentPlaybackSession,
+    whenResumeSettled,
+    finishCurrentItem,
   };
 }
 
