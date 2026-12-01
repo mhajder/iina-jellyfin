@@ -3,11 +3,12 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import vm from 'node:vm';
 import { runScript } from './helpers/load-commonjs.js';
+import { sidebarT } from './helpers/i18n.js';
 
 function loadSidebarMethods(file, factoryName, globals = {}) {
   const context = vm.createContext({ window: {}, ...globals });
   runScript(file, context);
-  return context.window[factoryName](() => {});
+  return context.window[factoryName](() => {}, sidebarT);
 }
 
 test('saved sessions reconnect with Jellyfin 12 authorization', async () => {

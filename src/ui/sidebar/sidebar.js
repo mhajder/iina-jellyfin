@@ -92,6 +92,66 @@ function debugLog(...parts) {
 
 debugLog('Jellyfin Sidebar loaded');
 
+/**
+ * Interface strings. The webview cannot read the plugin's files or
+ * preferences, so the plugin sends the strings for the chosen language with
+ * the client identity. Until they arrive a key is shown as it is; the page's
+ * own text is English.
+ */
+let i18nStrings = {};
+
+function t(key, params) {
+  const template = Object.prototype.hasOwnProperty.call(i18nStrings, key) ? i18nStrings[key] : key;
+  if (!params) return template;
+  return String(template).replace(/\{(\w+)\}/g, (match, name) =>
+    Object.prototype.hasOwnProperty.call(params, name) ? String(params[name]) : match
+  );
+}
+
+/**
+ * Translate the page's static text: data-i18n (text), data-i18n-placeholder
+ * and data-i18n-title. An element whose text the sidebar has changed since
+ * (a status line, a button reading "Logging in...") keeps it.
+ */
+function applyTranslations(root) {
+  root.querySelectorAll('[data-i18n]').forEach((el) => {
+    const current = el.textContent.trim();
+    if (el.i18nShown === undefined) el.i18nShown = current;
+    if (current !== el.i18nShown) return;
+    const text = t(el.dataset.i18n);
+    if (text === el.dataset.i18n) return;
+    el.textContent = text;
+    el.i18nShown = text;
+  });
+  root.querySelectorAll('[data-i18n-placeholder]').forEach((el) => {
+    const text = t(el.dataset.i18nPlaceholder);
+    if (text !== el.dataset.i18nPlaceholder) el.placeholder = text;
+  });
+  root.querySelectorAll('[data-i18n-title]').forEach((el) => {
+    const text = t(el.dataset.i18nTitle);
+    if (text !== el.dataset.i18nTitle) el.title = text;
+  });
+}
+
+/**
+ * Remember the page's own text before the sidebar changes any of it, so the
+ * first translation also leaves text set before the strings arrived alone.
+ */
+function rememberStaticText(root) {
+  root.querySelectorAll('[data-i18n]').forEach((el) => {
+    if (el.i18nShown === undefined) el.i18nShown = el.textContent.trim();
+  });
+}
+
+/** Take the strings sent with the client identity and translate the page. */
+function setTranslations(i18n) {
+  if (!i18n || !i18n.strings || typeof i18n.strings !== 'object') return;
+  i18nStrings = i18n.strings;
+  if (i18n.locale && document.documentElement) document.documentElement.lang = i18n.locale;
+  applyTranslations(document);
+  debugLog(`Interface language: ${i18n.locale}`);
+}
+
 class JellyfinSidebar {
   constructor() {
     debugLog('JellyfinSidebar constructor called');
@@ -347,7 +407,8 @@ class JellyfinSidebar {
     if (typeof iina !== 'undefined' && iina.onMessage) {
       iina.onMessage('client-identity', (data) => {
         debugLoggingEnabled = Boolean(data?.debugLogging);
-        debugLog('Received client-identity: ' + JSON.stringify(data));
+        debugLog('Received client-identity: ' + JSON.stringify({ ...data, i18n: undefined }));
+        setTranslations(data && data.i18n);
         this.handleClientIdentity(data);
       });
 
@@ -402,8 +463,8 @@ class JellyfinSidebar {
   }
 }
 
-Object.assign(JellyfinSidebar.prototype, window.createSidebarAuthServerMethods(debugLog));
-Object.assign(JellyfinSidebar.prototype, window.createSidebarMediaMethods(debugLog));
+Object.assign(JellyfinSidebar.prototype, window.createSidebarAuthServerMethods(debugLog, t));
+Object.assign(JellyfinSidebar.prototype, window.createSidebarMediaMethods(debugLog, t));
 
 // Expose for main plugin communication
 window.JellyfinSidebar = JellyfinSidebar;
@@ -415,6 +476,7 @@ function initJellyfinSidebar() {
     debugLog('Jellyfin sidebar already initialized');
     return;
   }
+  rememberStaticText(document);
   window.jellyfinSidebar = new JellyfinSidebar();
   debugLog('Jellyfin sidebar initialized');
 }

@@ -13,9 +13,11 @@ export function runScript(file, context) {
 }
 
 // The plugin's lib files are CommonJS run by IINA, but package.json sets
-// "type": "module", so Node cannot require them directly.
+// "type": "module", so Node cannot require them directly. IINA's require
+// wraps a file in `const module = {}; ... return module.exports;`, with no
+// `exports` object to start from, and so does this.
 export function loadCommonJs(file) {
-  const module = { exports: {} };
-  runScript(file, vm.createContext({ module, exports: module.exports, URL }));
+  const module = {};
+  runScript(file, vm.createContext({ module, URL }));
   return module.exports;
 }

@@ -2,7 +2,7 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <title>Jellyfin Plugin Help</title>
+    <title data-i18n="help.pageTitle">Jellyfin Plugin Help</title>
     <style>
       :root {
         color-scheme: light dark;
@@ -108,61 +108,61 @@
   </head>
 
   <body>
-    <h1>Jellyfin for IINA</h1>
-    <p class="intro">
+    <h1 data-i18n="help.intro.title">Jellyfin for IINA</h1>
+    <p class="intro" data-i18n="help.intro.1">
       Browse your Jellyfin server inside IINA and play its movies, shows and music directly, with
       titles, subtitles, progress and next episodes handled for you.
     </p>
 
-    <h2>Getting started</h2>
+    <h2 data-i18n="help.start.title">Getting started</h2>
     <ol>
-      <li>
+      <li data-i18n-html="help.start.1">
         Open the Jellyfin browser: <strong>Plugin → Show Jellyfin Browser</strong> (<kbd>⌘⇧J</kbd>),
         or the <strong>Jellyfin</strong> tab in the player's sidebar.
       </li>
-      <li>
+      <li data-i18n-html="help.start.2">
         Click <strong>Add Server</strong> and enter your server URL, for example
         <code>http://192.168.1.100:8096</code>.
       </li>
-      <li>
+      <li data-i18n-html="help.start.3">
         Sign in with your username and password, or use <strong>Quick Connect</strong> and approve
         the code from another Jellyfin app.
       </li>
     </ol>
-    <p>
+    <p data-i18n-html="help.start.4">
       Opening a Jellyfin link that contains an API key (such as a download link) also adds that
       server and signs you in, unless <strong>Sign in from Jellyfin links</strong> is turned off.
     </p>
 
-    <h2>Browsing and playing</h2>
-    <p>
+    <h2 data-i18n="help.browse.title">Browsing and playing</h2>
+    <p data-i18n="help.browse.1">
       Pick a movie, episode or song to play it. Search, Continue Watching, your libraries, favorites
       and music albums are all in the browser; playing an album queues all of its tracks.
     </p>
-    <p>
+    <p data-i18n-html="help.browse.2">
       By default each video opens in a new IINA window so you can keep browsing. Turn off
       <strong>Open media in a new IINA window</strong> to play in the current one.
     </p>
-    <p>
+    <p data-i18n="help.browse.3">
       You can add several servers and switch between them in the browser. Logging out removes that
       server; you will need its URL and credentials to add it again.
     </p>
 
-    <h2>While a Jellyfin video plays</h2>
-    <p>Each of these can be turned off in the plugin's settings:</p>
+    <h2 data-i18n="help.playing.title">While a Jellyfin video plays</h2>
+    <p data-i18n="help.playing.1">Each of these can be turned off in the plugin's settings:</p>
     <ul>
-      <li>
+      <li data-i18n-html="help.playing.2">
         <strong>Title</strong>: the window shows the Jellyfin title, not the stream's file name.
       </li>
-      <li>
+      <li data-i18n-html="help.playing.3">
         <strong>Progress</strong>: playback resumes where you left off, your position is sent to
         Jellyfin every 10 seconds, and the item is marked watched at 95%.
       </li>
-      <li>
+      <li data-i18n-html="help.playing.4">
         <strong>Next episode</strong>: the next episode is queued and starts when the current one
         ends, continuing into the next season.
       </li>
-      <li>
+      <li data-i18n-html="help.playing.5">
         <strong>Skip intro and credits</strong>: during an intro, recap, credits, preview or
         commercial, a <strong>Skip</strong> button appears over the video. Click it or press
         <kbd>⌘⇧K</kbd>. When the credits run to the end and another episode is queued, it reads
@@ -172,35 +172,43 @@
         chapter-position setting on). Needs Jellyfin 10.10 or newer with a segment plugin such as
         Intro Skipper on the server.
       </li>
-      <li>
+      <li data-i18n-html="help.playing.6">
         <strong>Audio and subtitles</strong>: the audio in your most preferred language is selected.
         Subtitles are turned on only when you prefer another language over the audio's; with
         <strong>Always show subtitles</strong>, also in the audio's own language.
       </li>
-      <li>
+      <li data-i18n-html="help.playing.7">
         <strong>Subtitle files</strong>: the item's external subtitle files in your preferred
         languages are downloaded. Subtitles inside the video file are already available in IINA.
       </li>
     </ul>
 
-    <h2>Plugin menu</h2>
-    <p>Under <strong>Plugin</strong> in the menu bar, in the Jellyfin section:</p>
+    <h2 data-i18n="help.menu.title">Plugin menu</h2>
+    <p data-i18n-html="help.menu.1">
+      Under <strong>Plugin</strong> in the menu bar, in the Jellyfin section:
+    </p>
     <ul>
-      <li><strong>Download Jellyfin Subtitles</strong>: download the subtitle files again.</li>
-      <li><strong>Set Jellyfin Title</strong>: fetch the title again.</li>
-      <li><strong>Show Jellyfin Browser</strong> (<kbd>⌘⇧J</kbd>): open the browser.</li>
-      <li>
+      <li data-i18n-html="help.menu.2">
+        <strong>Download Jellyfin Subtitles</strong>: download the subtitle files again.
+      </li>
+      <li data-i18n-html="help.menu.3">
+        <strong>Set Jellyfin Title</strong>: fetch the title again.
+      </li>
+      <li data-i18n-html="help.menu.4">
+        <strong>Show Jellyfin Browser</strong> (<kbd>⌘⇧J</kbd>): open the browser.
+      </li>
+      <li data-i18n-html="help.menu.5">
         <strong>Skip Intro/Credits</strong> (<kbd>⌘⇧K</kbd>): jump past the intro, recap, credits,
         preview or commercial playing now, also during an automatic-skip countdown.
       </li>
-      <li>
+      <li data-i18n-html="help.menu.6">
         <strong>Jellyfin Version</strong>: only for items with several versions in Jellyfin (for
         example 4K and 1080p). Switches version and keeps your position.
       </li>
     </ul>
 
-    <h2>Opening Jellyfin links directly</h2>
-    <p>
+    <h2 data-i18n="help.links.title">Opening Jellyfin links directly</h2>
+    <p data-i18n="help.links.1">
       Links opened in IINA some other way (Open URL, a browser extension, Syncplay) get the same
       handling when they point at a Jellyfin item and carry an API key, for example:
     </p>
@@ -208,53 +216,53 @@
       <li><code>https://server/Videos/{ItemId}/stream?static=true&amp;ApiKey={key}</code></li>
       <li><code>https://server/Items/{ItemId}/Download?ApiKey={key}</code></li>
     </ul>
-    <p>
+    <p data-i18n-html="help.links.2">
       Servers behind a reverse-proxy path, such as <code>https://example.com/jellyfin</code>, work
       too.
     </p>
 
-    <h2>Troubleshooting</h2>
+    <h2 data-i18n="help.troubleshooting.title">Troubleshooting</h2>
 
-    <h3>No subtitles were downloaded</h3>
-    <p>
+    <h3 data-i18n="help.troubleshooting.1">No subtitles were downloaded</h3>
+    <p data-i18n-html="help.troubleshooting.2">
       Only external subtitle files are downloaded, and only in your preferred languages. Check the
       language codes in the settings, or turn on
       <strong>Download subtitles in every language</strong>. Subtitles embedded in the file are in
       IINA's Subtitles menu.
     </p>
 
-    <h3>The wrong audio or subtitle track is selected</h3>
-    <p>
+    <h3 data-i18n="help.troubleshooting.3">The wrong audio or subtitle track is selected</h3>
+    <p data-i18n-html="help.troubleshooting.4">
       Put your languages in order of preference, most preferred first. A preferred language set in
       IINA's own Audio or Subtitles settings takes precedence over the plugin. To keep the file's
       own default tracks, turn off <strong>Pick audio and subtitles in my languages</strong>.
     </p>
 
-    <h3>Subtitles are off when the audio is in my language</h3>
-    <p>
+    <h3 data-i18n="help.troubleshooting.5">Subtitles are off when the audio is in my language</h3>
+    <p data-i18n-html="help.troubleshooting.6">
       That is the default: subtitles in the language you are already listening to are left off. To
       have them on anyway, turn on <strong>Always show subtitles</strong>. It needs
       <strong>Pick audio and subtitles in my languages</strong>, and a preferred subtitle language
       set in IINA's own settings takes precedence.
     </p>
 
-    <h3>Progress does not show up in Jellyfin</h3>
-    <p>
+    <h3 data-i18n="help.troubleshooting.7">Progress does not show up in Jellyfin</h3>
+    <p data-i18n-html="help.troubleshooting.8">
       Check that <strong>Sync playback progress with Jellyfin</strong> is on. Progress goes to the
       account whose API key is in the link, unless <strong>Report to my signed-in account</strong>
       is on.
     </p>
 
-    <h3>No Skip Intro button appears</h3>
-    <p>
+    <h3 data-i18n="help.troubleshooting.9">No Skip Intro button appears</h3>
+    <p data-i18n="help.troubleshooting.10">
       The intro and credits times come from the Jellyfin server, not from IINA. The server needs
       Jellyfin 10.10 or newer and a plugin that detects them, such as Intro Skipper. After
       installing the plugin, run its detection task in Jellyfin's Scheduled Tasks.
     </p>
 
-    <h3>Reporting a problem</h3>
+    <h3 data-i18n="help.troubleshooting.11">Reporting a problem</h3>
     <div class="note">
-      <p>
+      <p data-i18n-html="help.troubleshooting.12">
         Turn on <strong>Debug logging</strong> in the plugin's settings and logging in IINA's
         Advanced settings, reproduce the problem, then open an issue at
         <a href="https://github.com/mhajder/iina-jellyfin/issues"
@@ -263,5 +271,16 @@
         with the log attached. API keys and tokens are removed from the plugin's logs.
       </p>
     </div>
+
+    <script src="src/lib/i18n.js"></script>
+    <script src="src/i18n/help/en.js"></script>
+    <script src="src/i18n/help/pl.js"></script>
+    <script src="src/i18n/help/de.js"></script>
+    <script src="src/i18n/help/pt.js"></script>
+    <script src="src/i18n/help/es.js"></script>
+    <script src="src/i18n/page.js"></script>
+    <script>
+      window.JellyfinPage.start();
+    </script>
   </body>
 </html>

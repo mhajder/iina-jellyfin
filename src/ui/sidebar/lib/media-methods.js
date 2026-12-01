@@ -1,6 +1,19 @@
-window.createSidebarMediaMethods = function createSidebarMediaMethods(debugLog) {
+window.createSidebarMediaMethods = function createSidebarMediaMethods(debugLog, t = (key) => key) {
   // Items per request in the paged lists (movies, series, music)
   const PAGE_SIZE = 50;
+
+  function escapeText(text) {
+    return String(text)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  // A status line for a list, e.g. state('loading', 'sidebar.loading').
+  const state = (cls, key, params) => `<div class="${cls}">${escapeText(t(key, params))}</div>`;
+  // A placeholder entry of a select, with no value.
+  const placeholderOption = (key) => `<option value="">${escapeText(t(key))}</option>`;
 
   return {
     /**
@@ -69,7 +82,7 @@ window.createSidebarMediaMethods = function createSidebarMediaMethods(debugLog) 
           const moviesGenreSelect = document.getElementById('moviesGenreSelect');
           const seriesGenreSelect = document.getElementById('seriesGenreSelect');
 
-          const allOption = '<option value="all" selected>All Genres</option>';
+          const allOption = `<option value="all" selected>${escapeText(t('sidebar.filter.allGenres'))}</option>`;
           let optionsHtml = allOption;
 
           response.data.Items.forEach((genre) => {
@@ -176,7 +189,7 @@ window.createSidebarMediaMethods = function createSidebarMediaMethods(debugLog) 
 
       debugLog('Loading recent items for user:', this.currentUser.Name);
       const recentList = document.getElementById('recentList');
-      recentList.innerHTML = '<div class="loading">Loading recent items...</div>';
+      recentList.innerHTML = state('loading', 'sidebar.list.loadingRecent');
       const requestId = this.nextRequestId('recent');
 
       try {
@@ -208,12 +221,12 @@ window.createSidebarMediaMethods = function createSidebarMediaMethods(debugLog) 
         if (response.data && Array.isArray(response.data)) {
           this.renderMediaList(response.data, recentList);
         } else {
-          recentList.innerHTML = '<div class="empty-state">No recent items found</div>';
+          recentList.innerHTML = state('empty-state', 'sidebar.list.noRecent');
         }
       } catch (error) {
         debugLog('Error loading recent items:', error);
         if (!this.isLatestRequest('recent', requestId)) return;
-        recentList.innerHTML = '<div class="error">Failed to load recent items</div>';
+        recentList.innerHTML = state('error', 'sidebar.list.recentFailed');
       }
     },
 
@@ -228,7 +241,7 @@ window.createSidebarMediaMethods = function createSidebarMediaMethods(debugLog) 
       if (!this.currentServer || !this.currentUser) return;
 
       const container = document.getElementById('continueWatchingList');
-      container.innerHTML = '<div class="loading">Loading...</div>';
+      container.innerHTML = state('loading', 'sidebar.loading');
       const requestId = this.nextRequestId('continueWatching');
 
       try {
@@ -253,12 +266,12 @@ window.createSidebarMediaMethods = function createSidebarMediaMethods(debugLog) 
         if (response.data && response.data.Items && response.data.Items.length > 0) {
           this.renderMediaList(response.data.Items, container);
         } else {
-          container.innerHTML = '<div class="empty-state">Nothing to resume</div>';
+          container.innerHTML = state('empty-state', 'sidebar.list.nothingToResume');
         }
       } catch (error) {
         debugLog('Error loading continue watching:', error);
         if (!this.isLatestRequest('continueWatching', requestId)) return;
-        container.innerHTML = '<div class="error">Failed to load</div>';
+        container.innerHTML = state('error', 'sidebar.list.loadFailed');
       }
     },
 
@@ -266,7 +279,7 @@ window.createSidebarMediaMethods = function createSidebarMediaMethods(debugLog) 
       if (!this.currentServer || !this.currentUser) return;
 
       const container = document.getElementById('nextUpList');
-      container.innerHTML = '<div class="loading">Loading...</div>';
+      container.innerHTML = state('loading', 'sidebar.loading');
       const requestId = this.nextRequestId('nextUp');
 
       try {
@@ -290,12 +303,12 @@ window.createSidebarMediaMethods = function createSidebarMediaMethods(debugLog) 
         if (response.data && response.data.Items && response.data.Items.length > 0) {
           this.renderMediaList(response.data.Items, container);
         } else {
-          container.innerHTML = '<div class="empty-state">No upcoming episodes</div>';
+          container.innerHTML = state('empty-state', 'sidebar.list.noUpcoming');
         }
       } catch (error) {
         debugLog('Error loading next up:', error);
         if (!this.isLatestRequest('nextUp', requestId)) return;
-        container.innerHTML = '<div class="error">Failed to load</div>';
+        container.innerHTML = state('error', 'sidebar.list.loadFailed');
       }
     },
 
@@ -315,7 +328,7 @@ window.createSidebarMediaMethods = function createSidebarMediaMethods(debugLog) 
       if (!this.currentServer || !this.currentUser) return;
 
       const container = document.getElementById(`${section}List`);
-      if (!button) container.innerHTML = `<div class="loading">Loading ${section}...</div>`;
+      if (!button) container.innerHTML = state('loading', `sidebar.${section}.loading`);
       const requestId = this.pageRequestId(section, button);
 
       try {
@@ -360,7 +373,7 @@ window.createSidebarMediaMethods = function createSidebarMediaMethods(debugLog) 
         this.renderPage(container, response, {
           startIndex,
           button,
-          emptyHtml: `<div class="empty-state">No ${section} found</div>`,
+          emptyHtml: state('empty-state', `sidebar.${section}.none`),
           // A series without a single episode (an empty folder, or only
           // metadata) has nothing to browse. Only a count the server gives
           // as 0 hides it; without one the series stays.
@@ -371,7 +384,7 @@ window.createSidebarMediaMethods = function createSidebarMediaMethods(debugLog) 
       } catch (error) {
         debugLog(`Error loading ${section}:`, error);
         if (!this.isLatestRequest(section, requestId)) return;
-        this.pageFailed(container, button, `<div class="error">Failed to load ${section}</div>`);
+        this.pageFailed(container, button, state('error', `sidebar.${section}.failed`));
       }
     },
 
@@ -426,11 +439,13 @@ window.createSidebarMediaMethods = function createSidebarMediaMethods(debugLog) 
 
       const more = document.createElement('button');
       more.className = 'button secondary load-more-btn';
-      more.textContent = Number.isFinite(total) ? `Load more (${shown} of ${total})` : 'Load more';
+      more.textContent = Number.isFinite(total)
+        ? t('sidebar.list.loadMoreCount', { shown, total })
+        : t('sidebar.list.loadMore');
       const loadNext = () => {
         if (more.disabled) return;
         more.disabled = true;
-        more.textContent = 'Loading...';
+        more.textContent = t('sidebar.loading');
         loadMore(shown, more);
       };
       more.addEventListener('click', (event) => {
@@ -444,7 +459,7 @@ window.createSidebarMediaMethods = function createSidebarMediaMethods(debugLog) 
     pageFailed(container, button, errorHtml) {
       if (button) {
         button.disabled = false;
-        button.textContent = 'Failed to load more - try again';
+        button.textContent = t('sidebar.list.loadMoreFailed');
       } else {
         container.innerHTML = errorHtml;
       }
@@ -472,8 +487,10 @@ window.createSidebarMediaMethods = function createSidebarMediaMethods(debugLog) 
       const requestId = this.nextRequestId('search');
 
       if (!this.currentServer || !this.currentUser || !term.trim()) {
-        document.getElementById('searchResults').innerHTML =
-          '<div class="empty-state">Enter a search term above</div>';
+        document.getElementById('searchResults').innerHTML = state(
+          'empty-state',
+          'sidebar.search.prompt'
+        );
         return;
       }
 
@@ -481,12 +498,11 @@ window.createSidebarMediaMethods = function createSidebarMediaMethods(debugLog) 
       const searchResults = document.getElementById('searchResults');
 
       if (selectedTypes.length === 0) {
-        searchResults.innerHTML =
-          '<div class="empty-state">Select at least one media type to search</div>';
+        searchResults.innerHTML = state('empty-state', 'sidebar.search.selectType');
         return;
       }
 
-      searchResults.innerHTML = '<div class="loading">Searching...</div>';
+      searchResults.innerHTML = state('loading', 'sidebar.search.searching');
 
       try {
         const params = new URLSearchParams({
@@ -509,19 +525,19 @@ window.createSidebarMediaMethods = function createSidebarMediaMethods(debugLog) 
         if (response.data && response.data.SearchHints) {
           this.renderSearchResults(response.data.SearchHints, searchResults);
         } else {
-          searchResults.innerHTML = '<div class="empty-state">No results found</div>';
+          searchResults.innerHTML = state('empty-state', 'sidebar.search.noResults');
         }
       } catch (error) {
         debugLog('Search error:', error);
         if (!this.isLatestRequest('search', requestId)) return;
-        searchResults.innerHTML = '<div class="error">Search failed</div>';
+        searchResults.innerHTML = state('error', 'sidebar.search.failed');
       }
     },
 
     renderMediaList(items, container, { append = false } = {}) {
       debugLog('renderMediaList called with ' + (items?.length || 0) + ' items');
       if (!items || items.length === 0) {
-        if (!append) container.innerHTML = '<div class="empty-state">No items found</div>';
+        if (!append) container.innerHTML = state('empty-state', 'sidebar.list.noItems');
         return;
       }
 
@@ -536,7 +552,7 @@ window.createSidebarMediaMethods = function createSidebarMediaMethods(debugLog) 
 
     renderSearchResults(hints, container) {
       if (!hints || hints.length === 0) {
-        container.innerHTML = '<div class="empty-state">No results found</div>';
+        container.innerHTML = state('empty-state', 'sidebar.search.noResults');
         return;
       }
 
@@ -572,6 +588,20 @@ window.createSidebarMediaMethods = function createSidebarMediaMethods(debugLog) 
       return null;
     },
 
+    /** The item type shown under a title, translated when there is a name for it. */
+    typeLabel(type) {
+      const key = `sidebar.type.${type}`;
+      const label = t(key);
+      return label === key ? type : label;
+    },
+
+    /** The main button of a list item: browse a series, open an album, or play. */
+    selectActionLabel(type) {
+      if (type === 'Series') return t('sidebar.action.browseEpisodes');
+      if (type === 'MusicAlbum') return t('sidebar.action.viewTracks');
+      return t('sidebar.action.play');
+    },
+
     formatRuntime(ticks) {
       if (!ticks) return '';
       const totalMinutes = Math.floor(ticks / 600000000);
@@ -589,9 +619,9 @@ window.createSidebarMediaMethods = function createSidebarMediaMethods(debugLog) 
       itemEl.dataset.itemId = item.Id;
       itemEl.dataset.itemType = item.Type;
 
-      const title = item.Name || 'Unknown Title';
+      const title = item.Name || t('sidebar.item.unknownTitle');
       const year = item.ProductionYear ? ` (${item.ProductionYear})` : '';
-      const type = item.Type;
+      const type = this.typeLabel(item.Type);
       const duration = this.formatRuntime(item.RunTimeTicks);
       const thumbUrl = this.getThumbnailUrl(item);
 
@@ -602,11 +632,11 @@ window.createSidebarMediaMethods = function createSidebarMediaMethods(debugLog) 
         const episode = item.IndexNumber ?? '?';
         subtitle = `${item.SeriesName} - S${season}E${episode}`;
       } else if (item.Type === 'Series') {
-        subtitle = 'TV Series';
+        subtitle = t('sidebar.item.tvSeries');
       } else if (item.Type === 'Movie') {
-        subtitle = 'Movie';
+        subtitle = t('sidebar.item.movie');
       } else if (item.Type === 'MusicAlbum') {
-        subtitle = item.AlbumArtist || 'Album';
+        subtitle = item.AlbumArtist || t('sidebar.item.album');
       } else if (item.Type === 'Audio') {
         const artist = item.AlbumArtist || item.Artists?.join(', ') || '';
         const album = item.Album || '';
@@ -628,7 +658,7 @@ window.createSidebarMediaMethods = function createSidebarMediaMethods(debugLog) 
                 <div class="media-meta">${this.escapeHtml(type)}</div>
                 <div class="media-actions">
                     <button class="button media-action-btn" data-action="select">
-                        ${item.Type === 'Series' ? 'Browse Episodes' : item.Type === 'MusicAlbum' ? 'View Tracks' : 'Play'}
+                        ${this.escapeHtml(this.selectActionLabel(item.Type))}
                     </button>
                     <button class="button secondary media-action-btn" data-action="open-jellyfin">
                         Jellyfin
@@ -669,9 +699,9 @@ window.createSidebarMediaMethods = function createSidebarMediaMethods(debugLog) 
       itemEl.dataset.itemId = hint.ItemId;
       itemEl.dataset.itemType = hint.Type;
 
-      const title = hint.Name || 'Unknown Title';
+      const title = hint.Name || t('sidebar.item.unknownTitle');
       const year = hint.ProductionYear ? ` (${hint.ProductionYear})` : '';
-      const type = hint.Type;
+      const type = this.typeLabel(hint.Type);
       const duration = this.formatRuntime(hint.RunTimeTicks);
 
       let thumbUrl = null;
@@ -700,10 +730,10 @@ window.createSidebarMediaMethods = function createSidebarMediaMethods(debugLog) 
                 <div class="media-meta">${this.escapeHtml(type)}</div>
                 <div class="media-actions">
                     <button class="button search-action-btn" data-action="select">
-                        ${hint.Type === 'Series' ? 'Browse Episodes' : hint.Type === 'MusicAlbum' ? 'View Tracks' : 'Play'}
+                        ${this.escapeHtml(this.selectActionLabel(hint.Type))}
                     </button>
                     <button class="button secondary search-action-btn" data-action="open-jellyfin">
-                        Open in Jellyfin
+                        ${this.escapeHtml(t('sidebar.action.openInJellyfin'))}
                     </button>
                 </div>
             </div>
@@ -802,7 +832,7 @@ window.createSidebarMediaMethods = function createSidebarMediaMethods(debugLog) 
         debugLog('Error getting item details:', error);
         const searchResults = document.getElementById('searchResults');
         if (searchResults) {
-          searchResults.innerHTML = '<div class="error">Failed to open item</div>';
+          searchResults.innerHTML = state('error', 'sidebar.search.openFailed');
         }
       }
     },
@@ -812,8 +842,10 @@ window.createSidebarMediaMethods = function createSidebarMediaMethods(debugLog) 
       document.getElementById('mainContent').style.display = 'none';
 
       // Clear stale episodes and reset state from any previously viewed series
-      document.getElementById('episodeList').innerHTML =
-        '<div class="loading">Select a season</div>';
+      document.getElementById('episodeList').innerHTML = state(
+        'loading',
+        'sidebar.episodes.selectSeason'
+      );
       this.selectedEpisode = null;
       this.selectedSeason = null;
       document.getElementById('playEpisodeBtn').disabled = true;
@@ -823,8 +855,9 @@ window.createSidebarMediaMethods = function createSidebarMediaMethods(debugLog) 
       const requestId = this.nextRequestId('seasons');
       this.nextRequestId('episodes');
       // The previous series' seasons must not be pickable while these load.
-      document.getElementById('seasonSelect').innerHTML =
-        '<option value="">Loading seasons...</option>';
+      document.getElementById('seasonSelect').innerHTML = placeholderOption(
+        'sidebar.episodes.loadingSeasons'
+      );
 
       try {
         const params = new URLSearchParams({
@@ -843,7 +876,7 @@ window.createSidebarMediaMethods = function createSidebarMediaMethods(debugLog) 
         if (!this.isLatestRequest('seasons', requestId)) return;
 
         const seasonSelect = document.getElementById('seasonSelect');
-        seasonSelect.innerHTML = '<option value="">Select a season...</option>';
+        seasonSelect.innerHTML = placeholderOption('sidebar.episodes.selectSeasonPrompt');
 
         if (response.data && response.data.Items) {
           response.data.Items.forEach((season) => {
@@ -851,7 +884,9 @@ window.createSidebarMediaMethods = function createSidebarMediaMethods(debugLog) 
             // name rather than as "Season null", and not hidden, or its
             // episodes could not be reached at all.
             const isNumbered = season.IndexNumber !== undefined && season.IndexNumber !== null;
-            const label = isNumbered ? `Season ${season.IndexNumber}` : season.Name;
+            const label = isNumbered
+              ? t('sidebar.episodes.season', { number: season.IndexNumber })
+              : season.Name;
             if (!label) return;
             const option = document.createElement('option');
             option.value = season.Id;
@@ -862,22 +897,27 @@ window.createSidebarMediaMethods = function createSidebarMediaMethods(debugLog) 
       } catch (error) {
         if (!this.isLatestRequest('seasons', requestId)) return;
         debugLog('Error loading seasons:', error);
-        document.getElementById('seasonSelect').innerHTML =
-          '<option value="">No seasons loaded</option>';
-        document.getElementById('episodeList').innerHTML =
-          '<div class="error">Failed to load seasons</div>';
+        document.getElementById('seasonSelect').innerHTML = placeholderOption(
+          'sidebar.episodes.noSeasons'
+        );
+        document.getElementById('episodeList').innerHTML = state(
+          'error',
+          'sidebar.episodes.seasonsFailed'
+        );
       }
     },
 
     async loadEpisodes(seasonId) {
       if (!seasonId) {
-        document.getElementById('episodeList').innerHTML =
-          '<div class="loading">Select a season</div>';
+        document.getElementById('episodeList').innerHTML = state(
+          'loading',
+          'sidebar.episodes.selectSeason'
+        );
         return;
       }
 
       const episodeList = document.getElementById('episodeList');
-      episodeList.innerHTML = '<div class="loading">Loading episodes...</div>';
+      episodeList.innerHTML = state('loading', 'sidebar.episodes.loading');
       const requestId = this.nextRequestId('episodes');
 
       try {
@@ -910,7 +950,7 @@ window.createSidebarMediaMethods = function createSidebarMediaMethods(debugLog) 
             episodeEl.dataset.available = isAvailable.toString();
 
             const episodeNum = episode.IndexNumber ?? '?';
-            const title = episode.Name || `Episode ${episodeNum}`;
+            const title = episode.Name || t('sidebar.episodes.episode', { number: episodeNum });
             const duration = this.formatRuntime(episode.RunTimeTicks);
 
             let episodeThumbUrl = null;
@@ -931,7 +971,9 @@ window.createSidebarMediaMethods = function createSidebarMediaMethods(debugLog) 
 
             const availabilityIcon = isAvailable
               ? ''
-              : ' <span class="unavailable-icon" title="Episode not available on server">⚠️</span>';
+              : ` <span class="unavailable-icon" title="${this.escapeHtml(
+                  t('sidebar.episodes.unavailableShort')
+                )}">⚠️</span>`;
 
             episodeEl.innerHTML = `
             ${episodeThumbHtml}
@@ -953,18 +995,18 @@ window.createSidebarMediaMethods = function createSidebarMediaMethods(debugLog) 
               });
             } else {
               episodeEl.style.cursor = 'not-allowed';
-              episodeEl.title = 'This episode is not available on the server';
+              episodeEl.title = t('sidebar.episodes.unavailable');
             }
 
             episodeList.appendChild(episodeEl);
           });
         } else {
-          episodeList.innerHTML = '<div class="empty-state">No episodes found</div>';
+          episodeList.innerHTML = state('empty-state', 'sidebar.episodes.none');
         }
       } catch (error) {
         debugLog('Error loading episodes:', error);
         if (!this.isLatestRequest('episodes', requestId)) return;
-        episodeList.innerHTML = '<div class="error">Failed to load episodes</div>';
+        episodeList.innerHTML = state('error', 'sidebar.episodes.failed');
       }
     },
 
@@ -1098,7 +1140,7 @@ window.createSidebarMediaMethods = function createSidebarMediaMethods(debugLog) 
       if (!this.currentServer || !this.currentUser) return;
 
       const container = document.getElementById('musicList');
-      if (!button) container.innerHTML = '<div class="loading">Loading music...</div>';
+      if (!button) container.innerHTML = state('loading', 'sidebar.music.loading');
       const requestId = this.pageRequestId('music', button);
 
       try {
@@ -1110,13 +1152,13 @@ window.createSidebarMediaMethods = function createSidebarMediaMethods(debugLog) 
           artists: {
             path: 'Artists',
             viewType: 'artist',
-            empty: 'No artists found',
+            empty: 'sidebar.music.noArtists',
             params: { Fields: 'Overview,UserData,ImageTags,BackdropImageTags' },
           },
           songs: {
             path: 'Items',
             viewType: 'song',
-            empty: 'No songs found',
+            empty: 'sidebar.music.noSongs',
             params: {
               IncludeItemTypes: 'Audio',
               Recursive: true,
@@ -1127,7 +1169,7 @@ window.createSidebarMediaMethods = function createSidebarMediaMethods(debugLog) 
           albums: {
             path: 'Items',
             viewType: 'album',
-            empty: 'No albums found',
+            empty: 'sidebar.music.noAlbums',
             params: {
               IncludeItemTypes: 'MusicAlbum',
               Recursive: true,
@@ -1165,7 +1207,7 @@ window.createSidebarMediaMethods = function createSidebarMediaMethods(debugLog) 
         this.renderPage(container, response, {
           startIndex,
           button,
-          emptyHtml: `<div class="empty-state">${view.empty}</div>`,
+          emptyHtml: state('empty-state', view.empty),
           render: (items, append) =>
             this.renderMusicList(items, container, view.viewType, { append }),
           loadMore: (next, nextButton) => this.loadMusic(next, nextButton),
@@ -1173,7 +1215,7 @@ window.createSidebarMediaMethods = function createSidebarMediaMethods(debugLog) 
       } catch (error) {
         debugLog('Error loading music:', error);
         if (!this.isLatestRequest('music', requestId)) return;
-        this.pageFailed(container, button, '<div class="error">Failed to load music</div>');
+        this.pageFailed(container, button, state('error', 'sidebar.music.failed'));
       }
     },
 
@@ -1199,7 +1241,7 @@ window.createSidebarMediaMethods = function createSidebarMediaMethods(debugLog) 
 
         if (response.data && response.data.Items) {
           const musicGenreSelect = document.getElementById('musicGenreSelect');
-          let optionsHtml = '<option value="all" selected>All Genres</option>';
+          let optionsHtml = `<option value="all" selected>${escapeText(t('sidebar.filter.allGenres'))}</option>`;
 
           response.data.Items.forEach((genre) => {
             const genreName = this.escapeHtml(genre.Name);
@@ -1232,7 +1274,7 @@ window.createSidebarMediaMethods = function createSidebarMediaMethods(debugLog) 
     renderMusicList(items, container, viewType, { append = false } = {}) {
       debugLog('renderMusicList called with ' + (items?.length || 0) + ' items, view: ' + viewType);
       if (!items || items.length === 0) {
-        if (!append) container.innerHTML = '<div class="empty-state">No items found</div>';
+        if (!append) container.innerHTML = state('empty-state', 'sidebar.list.noItems');
         return;
       }
 
@@ -1249,7 +1291,7 @@ window.createSidebarMediaMethods = function createSidebarMediaMethods(debugLog) 
       itemEl.dataset.itemId = item.Id;
       itemEl.dataset.itemType = item.Type;
 
-      const title = item.Name || 'Unknown Title';
+      const title = item.Name || t('sidebar.item.unknownTitle');
       const thumbUrl = this.getMusicThumbnailUrl(item);
       const duration = this.formatRuntime(item.RunTimeTicks);
 
@@ -1258,13 +1300,15 @@ window.createSidebarMediaMethods = function createSidebarMediaMethods(debugLog) 
 
       if (viewType === 'album') {
         subtitle = item.AlbumArtist || item.AlbumArtists?.map((a) => a.Name).join(', ') || '';
-        const trackCount = item.ChildCount ? `${item.ChildCount} tracks` : '';
+        const trackCount = item.ChildCount
+          ? t('sidebar.music.trackCount', { count: item.ChildCount })
+          : '';
         const year = item.ProductionYear ? `${item.ProductionYear}` : '';
         const metaParts = [year, trackCount].filter(Boolean);
         subtitle = [subtitle, metaParts.join(' \u00b7 ')].filter(Boolean).join(' \u2014 ');
         fallbackIcon = '\ud83d\udcbf';
       } else if (viewType === 'artist') {
-        subtitle = 'Artist';
+        subtitle = t('sidebar.item.artist');
         fallbackIcon = '\ud83c\udfa4';
       } else if (viewType === 'song') {
         const artist = item.AlbumArtist || item.AlbumArtists?.map((a) => a.Name).join(', ') || '';
@@ -1279,11 +1323,11 @@ window.createSidebarMediaMethods = function createSidebarMediaMethods(debugLog) 
          </div>`
         : `<div class="album-thumb-wrapper thumb-fallback">${fallbackIcon}</div>`;
 
-      let actionLabel = 'Play';
+      let actionLabel = t('sidebar.action.play');
       if (viewType === 'album') {
-        actionLabel = 'View Tracks';
+        actionLabel = t('sidebar.action.viewTracks');
       } else if (viewType === 'artist') {
-        actionLabel = 'View Albums';
+        actionLabel = t('sidebar.action.viewAlbums');
       }
 
       itemEl.innerHTML = `
@@ -1292,7 +1336,7 @@ window.createSidebarMediaMethods = function createSidebarMediaMethods(debugLog) 
           <div class="media-title">${this.escapeHtml(title)}</div>
           ${subtitle ? `<div class="media-subtitle">${this.escapeHtml(subtitle)}</div>` : ''}
           <div class="media-actions">
-            <button class="button media-action-btn" data-action="select">${actionLabel}</button>
+            <button class="button media-action-btn" data-action="select">${this.escapeHtml(actionLabel)}</button>
             <button class="button secondary media-action-btn" data-action="open-jellyfin">Jellyfin</button>
           </div>
         </div>
@@ -1341,7 +1385,7 @@ window.createSidebarMediaMethods = function createSidebarMediaMethods(debugLog) 
       if (!this.currentServer || !this.currentUser) return;
 
       const container = document.getElementById('musicList');
-      if (!button) container.innerHTML = '<div class="loading">Loading albums...</div>';
+      if (!button) container.innerHTML = state('loading', 'sidebar.music.loadingAlbums');
       const requestId = this.pageRequestId('music', button);
 
       try {
@@ -1371,14 +1415,14 @@ window.createSidebarMediaMethods = function createSidebarMediaMethods(debugLog) 
         this.renderPage(container, response, {
           startIndex,
           button,
-          emptyHtml: `<div class="empty-state">No albums found for ${this.escapeHtml(artist.Name)}</div>`,
+          emptyHtml: state('empty-state', 'sidebar.music.noArtistAlbums', { artist: artist.Name }),
           render: (items, append) => this.renderMusicList(items, container, 'album', { append }),
           loadMore: (next, nextButton) => this.showArtistAlbums(artist, next, nextButton),
         });
       } catch (error) {
         debugLog('Error loading artist albums:', error);
         if (!this.isLatestRequest('music', requestId)) return;
-        this.pageFailed(container, button, '<div class="error">Failed to load albums</div>');
+        this.pageFailed(container, button, state('error', 'sidebar.music.albumsFailed'));
       }
     },
 
@@ -1396,7 +1440,7 @@ window.createSidebarMediaMethods = function createSidebarMediaMethods(debugLog) 
       document.getElementById('openAlbumInJellyfinBtn').disabled = false;
 
       const tracksList = document.getElementById('albumTracksList');
-      tracksList.innerHTML = '<div class="loading">Loading tracks...</div>';
+      tracksList.innerHTML = state('loading', 'sidebar.music.loadingTracks');
       const requestId = this.nextRequestId('albumTracks');
 
       try {
@@ -1424,12 +1468,12 @@ window.createSidebarMediaMethods = function createSidebarMediaMethods(debugLog) 
           this.renderAlbumTracks(response.data.Items, tracksList);
         } else {
           this.albumTracks = [];
-          tracksList.innerHTML = '<div class="empty-state">No tracks found</div>';
+          tracksList.innerHTML = state('empty-state', 'sidebar.music.noTracks');
         }
       } catch (error) {
         debugLog('Error loading album tracks:', error);
         if (!this.isLatestRequest('albumTracks', requestId)) return;
-        tracksList.innerHTML = '<div class="error">Failed to load tracks</div>';
+        tracksList.innerHTML = state('error', 'sidebar.music.tracksFailed');
       }
     },
 
@@ -1442,7 +1486,7 @@ window.createSidebarMediaMethods = function createSidebarMediaMethods(debugLog) 
         trackEl.dataset.trackId = track.Id;
 
         const trackNum = track.IndexNumber || index + 1;
-        const title = track.Name || `Track ${trackNum}`;
+        const title = track.Name || t('sidebar.music.track', { number: trackNum });
         const duration = this.formatRuntime(track.RunTimeTicks);
         const artists = track.Artists?.join(', ') || track.AlbumArtist || '';
 
@@ -1475,7 +1519,7 @@ window.createSidebarMediaMethods = function createSidebarMediaMethods(debugLog) 
       const items = this.albumTracks
         .map((track) => ({
           streamUrl: this.buildStreamUrl(track),
-          title: track.Name || 'Unknown Title',
+          title: track.Name || t('sidebar.item.unknownTitle'),
         }))
         .filter((item) => item.streamUrl);
 
@@ -1533,7 +1577,7 @@ window.createSidebarMediaMethods = function createSidebarMediaMethods(debugLog) 
      * stay just "Pilot" in the playlist.
      */
     mediaTitle(item) {
-      const name = item.Name || 'Unknown Title';
+      const name = item.Name || t('sidebar.item.unknownTitle');
       const isNumber = (value) => value !== undefined && value !== null;
       if (item.Type === 'Episode' && item.SeriesName) {
         let title = item.SeriesName;

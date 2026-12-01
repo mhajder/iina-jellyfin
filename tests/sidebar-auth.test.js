@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import vm from 'node:vm';
 import { runScript } from './helpers/load-commonjs.js';
+import { sidebarT } from './helpers/i18n.js';
 
 const AUTH_METHODS = 'src/ui/sidebar/lib/auth-server-methods.js';
 
@@ -137,7 +138,7 @@ function createSidebar({ respond = () => ({ status: 404, data: '' }), identity }
     clearTimeout() {},
   });
   runScript(AUTH_METHODS, context);
-  const methods = context.window.createSidebarAuthServerMethods(() => {});
+  const methods = context.window.createSidebarAuthServerMethods(() => {}, sidebarT);
 
   const send = async (method, url, options = {}) => {
     requests.push({ method, url, options });

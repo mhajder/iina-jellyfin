@@ -15,6 +15,7 @@ function createAutoplayManager({
   buildJellyfinHeaders,
   fetchItemMetadata,
   mediaTitleOption,
+  t = (key) => key,
   log,
 }) {
   let lastProcessedEpisodeId = null;
@@ -321,7 +322,7 @@ function createAutoplayManager({
       log(`Queued next episode: ${episodeTitle}`);
 
       if (preferences.get('show_notifications')) {
-        core.osd(`Up next: ${episodeTitle}`);
+        core.osd(t('osd.upNext', { title: episodeTitle }));
       }
     } catch (error) {
       log(`Error queuing next episode: ${error.message}`);

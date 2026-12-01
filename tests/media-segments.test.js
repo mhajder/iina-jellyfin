@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import vm from 'node:vm';
 import { loadCommonJs, runScript } from './helpers/load-commonjs.js';
+import { englishT } from './helpers/i18n.js';
 
 const { normalizeSegments, findActiveSegment, segmentChapters } = loadCommonJs(
   'src/lib/media-segments.js'
@@ -101,6 +102,7 @@ function loadManager({
   const pending = [];
   const finished = [];
   const manager = context.module.exports.createMediaSegmentsManager({
+    t: englishT,
     core,
     overlay,
     preferences: {
@@ -698,6 +700,7 @@ test("a version without segments of its own uses the item's", async () => {
     seekTo: (p) => requested.push(['seek', p]),
   };
   const manager = context.module.exports.createMediaSegmentsManager({
+    t: englishT,
     core,
     overlay: { postMessage() {}, show() {}, hide() {}, setClickable() {}, onMessage() {} },
     preferences: { get: () => true },
@@ -724,6 +727,7 @@ test("a version with its own segments does not ask for the item's", async () => 
   runScript('src/lib/media-segments.js', context);
   const requested = [];
   const manager = context.module.exports.createMediaSegmentsManager({
+    t: englishT,
     core: { status: { position: 0, duration: 1400 }, seekTo() {} },
     overlay: { postMessage() {}, show() {}, hide() {}, setClickable() {}, onMessage() {} },
     preferences: { get: () => true },
@@ -767,6 +771,7 @@ test('the click handler works although IINA ignored it right after loadFile', as
     setClickable() {},
   };
   const manager = context.module.exports.createMediaSegmentsManager({
+    t: englishT,
     core,
     overlay,
     preferences: {
@@ -1203,7 +1208,8 @@ test("the chapters are the segments alone, the file's own being replaced", () =>
   // Credits) are replaced by Intro Skipper's recap, intro and credits.
   const chapters = segmentChapters(
     [seg('Intro', 569.167, 597.387), seg('Outro', 2886.63, 2934.597), seg('Recap', 0, 96.013)],
-    2934.6
+    2934.6,
+    englishT
   );
 
   assert.deepEqual(plain(chapters), [
@@ -1216,7 +1222,7 @@ test("the chapters are the segments alone, the file's own being replaced", () =>
 });
 
 test('chapters begin with a Start chapter, or IINA skips the first mark', () => {
-  const chapters = segmentChapters([seg('Intro', 40, 130)], 1400);
+  const chapters = segmentChapters([seg('Intro', 40, 130)], 1400, englishT);
 
   assert.deepEqual(plain(chapters), [
     { title: 'Start', time: 0 },
@@ -1226,7 +1232,7 @@ test('chapters begin with a Start chapter, or IINA skips the first mark', () => 
 });
 
 test('credits that run to the end get no end chapter, which mpv would drop anyway', () => {
-  const chapters = segmentChapters([seg('Outro', 1300, 1400)], 1400);
+  const chapters = segmentChapters([seg('Outro', 1300, 1400)], 1400, englishT);
 
   assert.deepEqual(plain(chapters), [
     { title: 'Start', time: 0 },
@@ -1235,7 +1241,7 @@ test('credits that run to the end get no end chapter, which mpv would drop anywa
 });
 
 test('where one segment ends as the next begins, the chapter is named after the next', () => {
-  const chapters = segmentChapters([seg('Recap', 0, 40), seg('Intro', 40.5, 130)], 1400);
+  const chapters = segmentChapters([seg('Recap', 0, 40), seg('Intro', 40.5, 130)], 1400, englishT);
 
   assert.deepEqual(plain(chapters), [
     { title: 'Recap', time: 0 },
@@ -1349,6 +1355,7 @@ function loadWithFallback(sameCut) {
   runScript('src/lib/media-segments.js', context);
   const requested = [];
   const manager = context.module.exports.createMediaSegmentsManager({
+    t: englishT,
     core: { status: { position: 0, duration: 1400 }, seekTo() {} },
     overlay: { postMessage() {}, show() {}, hide() {}, setClickable() {}, onMessage() {} },
     preferences: { get: () => true },

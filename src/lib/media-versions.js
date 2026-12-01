@@ -25,10 +25,10 @@ function formatBitrate(bitsPerSecond) {
  * A menu label for a media source: its name, then the video format and
  * bitrate, e.g. "Director's Cut (4K HEVC HDR · 58 Mbps)".
  */
-function versionLabel(source, index) {
+function versionLabel(source, index, t = (key) => key) {
   const video = (source.MediaStreams || []).find((stream) => stream.Type === 'Video');
   const format = (video && video.DisplayTitle) || null;
-  const name = source.Name || format || `Version ${index + 1}`;
+  const name = source.Name || format || t('versions.fallbackName', { number: index + 1 });
   const details = [format !== name ? format : null, formatBitrate(source.Bitrate)].filter(Boolean);
   return details.length > 0 ? `${name} (${details.join(' · ')})` : name;
 }
@@ -37,12 +37,12 @@ function versionLabel(source, index) {
  * The versions of an item, for the menu. The one playing is the requested
  * media source or, without one (or an unknown one), the first.
  */
-function listVersions(playbackInfo, requestedMediaSourceId) {
+function listVersions(playbackInfo, requestedMediaSourceId, t) {
   const sources = ((playbackInfo && playbackInfo.MediaSources) || []).filter((source) => source.Id);
   const playing = sources.find((source) => source.Id === requestedMediaSourceId) || sources[0];
   return sources.map((source, index) => ({
     id: source.Id,
-    label: versionLabel(source, index),
+    label: versionLabel(source, index, t),
     current: source === playing,
   }));
 }

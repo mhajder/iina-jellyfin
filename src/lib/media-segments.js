@@ -1,45 +1,19 @@
 'use strict';
 
-// Segment types that get a skip button: the button label, the countdown
-// text before an automatic skip, the OSD text after an immediate one, and the
-// preference that turns its automatic skip on.
+// Segment types that get a skip button: the translation keys of the button
+// label, the countdown text before an automatic skip, the OSD text after an
+// immediate one and the chapter name, and the preference that turns its
+// automatic skip on.
 const SEGMENT_TYPES = {
-  Intro: {
-    chapter: 'Intro',
-    label: 'Skip Intro',
-    countdown: 'Skipping intro',
-    skipped: 'Skipped intro',
-    autoPref: 'auto_skip_intro',
-  },
-  Recap: {
-    chapter: 'Recap',
-    label: 'Skip Recap',
-    countdown: 'Skipping recap',
-    skipped: 'Skipped recap',
-    autoPref: 'auto_skip_intro',
-  },
-  Outro: {
-    chapter: 'Credits',
-    label: 'Skip Credits',
-    countdown: 'Skipping credits',
-    skipped: 'Skipped credits',
-    autoPref: 'auto_skip_outro',
-  },
-  Preview: {
-    chapter: 'Preview',
-    label: 'Skip Preview',
-    countdown: 'Skipping preview',
-    skipped: 'Skipped preview',
-    autoPref: 'auto_skip_preview',
-  },
-  Commercial: {
-    chapter: 'Commercial',
-    label: 'Skip Commercial',
-    countdown: 'Skipping commercial',
-    skipped: 'Skipped commercial',
-    autoPref: 'auto_skip_commercial',
-  },
+  Intro: { key: 'segments.intro', autoPref: 'auto_skip_intro' },
+  Recap: { key: 'segments.recap', autoPref: 'auto_skip_intro' },
+  Outro: { key: 'segments.credits', autoPref: 'auto_skip_outro' },
+  Preview: { key: 'segments.preview', autoPref: 'auto_skip_preview' },
+  Commercial: { key: 'segments.commercial', autoPref: 'auto_skip_commercial' },
 };
+
+// Without a translator, keys are shown as they are.
+const untranslated = (key) => key;
 
 // Seconds of playback an automatic skip waits, with a Cancel button, when the
 // countdown preference is on. Counted in playback time, so pausing pauses it.
@@ -123,7 +97,7 @@ const CHAPTER_MATCH_MARGIN = 1;
  * end of the file. IINA draws a seek bar mark for every chapter but the
  * first, which it takes to be the start, so the list must begin at 0.
  */
-function segmentChapters(segments, duration) {
+function segmentChapters(segments, duration, t = untranslated) {
   const chapters = [];
   const fileEnd = duration > 0 ? duration : Infinity;
   const taken = (time) => chapters.some((c) => Math.abs(c.time - time) <= CHAPTER_MATCH_MARGIN);
@@ -131,8 +105,11 @@ function segmentChapters(segments, duration) {
   // Starts first: where one segment ends as the next begins, the chapter is
   // named after the one that begins.
   const marks = [
-    ...segments.map((s) => ({ time: s.start, title: SEGMENT_TYPES[s.type].chapter })),
-    ...segments.map((s) => ({ time: s.end, title: `${SEGMENT_TYPES[s.type].chapter} end` })),
+    ...segments.map((s) => ({ time: s.start, title: t(`${SEGMENT_TYPES[s.type].key}.chapter`) })),
+    ...segments.map((s) => ({
+      time: s.end,
+      title: t('segments.chapterEnd', { chapter: t(`${SEGMENT_TYPES[s.type].key}.chapter`) }),
+    })),
   ];
   let added = 0;
   for (const mark of marks) {
@@ -144,7 +121,7 @@ function segmentChapters(segments, duration) {
   if (added === 0) return null;
 
   if (!chapters.some((c) => c.time <= CHAPTER_MATCH_MARGIN)) {
-    chapters.push({ title: 'Start', time: 0 });
+    chapters.push({ title: t('segments.chapterStart'), time: 0 });
   }
   return chapters.sort((a, b) => a.time - b.time);
 }
@@ -164,6 +141,7 @@ function createMediaSegmentsManager({
   // Whether the version `itemId` is the same cut as the item `fallbackItemId`
   // (same runtime), so the item's segment times fit it.
   sameCut = async () => true,
+  t = untranslated,
   log,
 }) {
   let segments = [];
@@ -208,7 +186,12 @@ function createMediaSegmentsManager({
 
   function postShow(view) {
     showSeq++;
-    overlay.postMessage('show', { label: view.label, cancel: view.cancel, seq: showSeq });
+    overlay.postMessage('show', {
+      label: view.label,
+      cancel: view.cancel,
+      cancelLabel: t('segments.cancel'),
+      seq: showSeq,
+    });
   }
 
   function render(view) {
@@ -240,13 +223,13 @@ function createMediaSegmentsManager({
     return duration > 0 && segment.end >= duration - FILE_END_MARGIN;
   }
 
-  // Labels for a skip that starts what plays next.
+  // Translation keys of the labels for a skip that starts what plays next.
   const NEXT_LABELS = {
-    episode: { label: 'Next Episode', countdown: 'Next episode' },
-    item: { label: 'Play Next', countdown: 'Playing next' },
+    episode: 'segments.nextEpisode',
+    item: 'segments.nextItem',
   };
 
-  /** The labels for a skip of `segment` that starts the next item, or null. */
+  /** The label key prefix for a skip of `segment` that starts the next item, or null. */
   function nextLabels(segment) {
     if (!endsFile(segment)) return null;
     let next;
@@ -261,15 +244,15 @@ function createMediaSegmentsManager({
 
   function buttonView(segment) {
     const next = nextLabels(segment);
-    const label = next ? next.label : SEGMENT_TYPES[segment.type].label;
+    const label = t(`${next || SEGMENT_TYPES[segment.type].key}.label`);
     return { segment, label, cancel: false };
   }
 
   function countdownView(segment, remaining) {
     const seconds = Math.max(1, Math.ceil(remaining));
     const next = nextLabels(segment);
-    const text = next ? next.countdown : SEGMENT_TYPES[segment.type].countdown;
-    return { segment, label: `${text} in ${seconds}s`, cancel: true };
+    const text = t(`${next || SEGMENT_TYPES[segment.type].key}.countdown`);
+    return { segment, label: t('segments.countdown', { text, seconds }), cancel: true };
   }
 
   // The feature's own switch, read on every use so that turning it off while
@@ -286,7 +269,7 @@ function createMediaSegmentsManager({
       // resume seek and override it. Only Cmd+Shift+K gets here then (the
       // button is hidden meanwhile), so it says why nothing happened.
       if (resumeTarget !== null) {
-        core.osd('Still resuming, try again in a moment');
+        core.osd(t('osd.stillResuming'));
         return false;
       }
       segment = findActiveSegment(segments, position(), core.status.duration);
@@ -374,7 +357,7 @@ function createMediaSegmentsManager({
       if (preferences.get(type.autoPref)) {
         if (!preferences.get('auto_skip_countdown')) {
           skip(segment);
-          core.osd(type.skipped);
+          core.osd(t(`${type.key}.skipped`));
           return;
         }
         if (!countdown) {

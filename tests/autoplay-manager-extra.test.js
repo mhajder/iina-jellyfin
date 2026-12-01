@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import vm from 'node:vm';
 import { loadCommonJs, runScript } from './helpers/load-commonjs.js';
+import { englishT } from './helpers/i18n.js';
 
 const { mediaTitleOption } = loadCommonJs('src/lib/media-actions.js');
 
@@ -47,6 +48,7 @@ function createHarness({
   const context = vm.createContext({ module: { exports: {} } });
   runScript('src/lib/autoplay-manager.js', context);
   const manager = context.module.exports.createAutoplayManager({
+    t: englishT,
     http: http || {
       get: async (url) => {
         requests.push(url);

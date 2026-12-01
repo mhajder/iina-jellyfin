@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { loadCommonJs } from './helpers/load-commonjs.js';
+import { englishT } from './helpers/i18n.js';
 
 const { withMediaSourceId, versionLabel, listVersions, createVersionSwitchState } = loadCommonJs(
   'src/lib/media-versions.js'
@@ -36,7 +37,7 @@ test('a version label shows the name, video format and bitrate', () => {
 test('a version label does not repeat the format or invent details', () => {
   const formatOnly = { MediaStreams: [{ Type: 'Video', DisplayTitle: '1080p H264' }] };
   assert.equal(versionLabel(formatOnly, 0), '1080p H264');
-  assert.equal(versionLabel({ Bitrate: 4_250_000 }, 1), 'Version 2 (4.3 Mbps)');
+  assert.equal(versionLabel({ Bitrate: 4_250_000 }, 1, englishT), 'Version 2 (4.3 Mbps)');
 });
 
 test('the requested version is the one marked playing', () => {

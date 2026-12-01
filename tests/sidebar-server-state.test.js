@@ -2,11 +2,12 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import vm from 'node:vm';
 import { loadCommonJs, runScript } from './helpers/load-commonjs.js';
+import { sidebarT } from './helpers/i18n.js';
 
 function createClient(globals = {}) {
   const context = vm.createContext({ window: {}, ...globals });
   runScript('src/ui/sidebar/lib/auth-server-methods.js', context);
-  const methods = context.window.createSidebarAuthServerMethods(() => {});
+  const methods = context.window.createSidebarAuthServerMethods(() => {}, sidebarT);
   return {
     ...methods,
     servers: [],

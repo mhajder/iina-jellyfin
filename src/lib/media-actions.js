@@ -364,6 +364,7 @@ function createMediaActionsManager({
   isJellyfinUrl,
   fetchPlaybackInfo,
   fetchItemMetadata,
+  t = (key) => key,
   log,
 }) {
   let lastJellyfinUrl = null;
@@ -538,7 +539,7 @@ function createMediaActionsManager({
       }
 
       if (preferences.get('show_notifications')) {
-        core.osd(`Title: ${title}`);
+        core.osd(t('osd.title', { title }));
       }
     } catch (error) {
       log(`Error setting video title: ${error.message}`);
@@ -616,7 +617,7 @@ function createMediaActionsManager({
       log(`External subtitle loaded successfully: ${resolvedPath}`);
 
       if (preferences.get('show_notifications')) {
-        core.osd(`Loaded external ${language} subtitle`);
+        core.osd(t('osd.loadedSubtitle', { language }));
       }
 
       return resolvedPath;
@@ -803,10 +804,10 @@ function createMediaActionsManager({
       if (isStale(generation)) return;
       const notify = Boolean(preferences.get('show_notifications'));
       if (downloadedCount > 0) {
-        if (notify) core.osd(`Downloaded ${downloadedCount} subtitle(s)`);
+        if (notify) core.osd(t('osd.downloadedSubtitles', { count: downloadedCount }));
       } else if (attemptedCount > 0) {
         log(`None of the ${attemptedCount} external subtitle(s) could be downloaded`);
-        if (notify) core.osd('Failed to download subtitles');
+        if (notify) core.osd(t('osd.subtitlesFailed'));
       } else {
         log('No external subtitles downloaded');
         // An automatic download only says so when the file has no subtitles
@@ -815,13 +816,13 @@ function createMediaActionsManager({
           (stream) => stream.Type === 'Subtitle' && !stream.IsExternal
         );
         if (notify && (manual || !hasEmbedded)) {
-          core.osd('No matching external subtitles found');
+          core.osd(t('osd.noMatchingSubtitles'));
         }
       }
     } catch (error) {
       log(`Error downloading subtitles: ${error.message}`);
       if (preferences.get('show_notifications')) {
-        core.osd('Failed to download subtitles');
+        core.osd(t('osd.subtitlesFailed'));
       }
     }
   }
@@ -869,7 +870,7 @@ function createMediaActionsManager({
     const currentUrl = resolveCurrentJellyfinUrl();
     if (!currentUrl) {
       log('No Jellyfin URL found - checking for Jellyfin URL in current file');
-      core.osd('No Jellyfin media detected. Please open a Jellyfin URL first.');
+      core.osd(t('osd.noJellyfinMedia'));
       return;
     }
 
@@ -877,18 +878,18 @@ function createMediaActionsManager({
 
     if (!isJellyfinUrl(currentUrl)) {
       log(`URL is not a Jellyfin URL: ${currentUrl}`);
-      core.osd('Current media is not from Jellyfin');
+      core.osd(t('osd.notJellyfinMedia'));
       return;
     }
 
     const jellyfinInfo = updateLastFromCurrentUrl(currentUrl);
     if (!jellyfinInfo) {
-      core.osd('Failed to parse Jellyfin URL - check console for details');
+      core.osd(t('osd.parseUrlFailed'));
       return;
     }
 
     log(`Downloading subtitles for item: ${jellyfinInfo.itemId}`);
-    core.osd('Downloading subtitles...');
+    core.osd(t('osd.downloadingSubtitles'));
     downloadAllSubtitles(jellyfinInfo.serverBase, jellyfinInfo.itemId, jellyfinInfo.apiKey, {
       manual: true,
       mediaSourceId: jellyfinInfo.mediaSourceId,
@@ -902,7 +903,7 @@ function createMediaActionsManager({
     const currentUrl = resolveCurrentJellyfinUrl();
     if (!currentUrl) {
       log('No Jellyfin URL found - checking for Jellyfin URL in current file');
-      core.osd('No Jellyfin media detected. Please open a Jellyfin URL first.');
+      core.osd(t('osd.noJellyfinMedia'));
       return;
     }
 
@@ -910,18 +911,18 @@ function createMediaActionsManager({
 
     if (!isJellyfinUrl(currentUrl)) {
       log(`URL is not a Jellyfin URL: ${currentUrl}`);
-      core.osd('Current media is not from Jellyfin');
+      core.osd(t('osd.notJellyfinMedia'));
       return;
     }
 
     const jellyfinInfo = updateLastFromCurrentUrl(currentUrl);
     if (!jellyfinInfo) {
-      core.osd('Failed to parse Jellyfin URL - check console for details');
+      core.osd(t('osd.parseUrlFailed'));
       return;
     }
 
     log(`Setting title for item: ${jellyfinInfo.itemId}`);
-    core.osd('Fetching title...');
+    core.osd(t('osd.fetchingTitle'));
     setVideoTitleFromMetadata(jellyfinInfo.serverBase, jellyfinInfo.itemId, jellyfinInfo.apiKey, {
       manual: true,
     });

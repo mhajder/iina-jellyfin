@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import vm from 'node:vm';
 import { runScript } from './helpers/load-commonjs.js';
+import { englishT } from './helpers/i18n.js';
 
 const SERVER = 'https://jf.example';
 const TICKS_PER_SECOND = 10000000;
@@ -40,6 +41,7 @@ function createTracker(
   runScript('src/lib/playback-tracking.js', context);
 
   const tracker = context.module.exports.createPlaybackTrackingManager({
+    t: englishT,
     core: { status, seekTo: (position) => seeks.push(position), osd: (text) => osd.push(text) },
     http: {
       async post(url, options) {

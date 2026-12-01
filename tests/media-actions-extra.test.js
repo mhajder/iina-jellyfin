@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import vm from 'node:vm';
 import { loadCommonJs, runScript } from './helpers/load-commonjs.js';
+import { englishT } from './helpers/i18n.js';
 
 const { createJellyfinApi } = loadCommonJs('src/lib/jellyfin-api.js');
 const jellyfinApi = createJellyfinApi({ http: {}, preferences: { get() {} }, log() {} });
@@ -51,6 +52,7 @@ function createManager({
     ...mpvOverrides,
   };
   const manager = context.module.exports.createMediaActionsManager({
+    t: englishT,
     core: { osd: (text) => osd.push(text), status: status || {} },
     http: {
       download: async (url, path) => {

@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import vm from 'node:vm';
 import { runScript } from './helpers/load-commonjs.js';
+import { englishSidebarI18n } from './helpers/i18n.js';
+import { loadCommonJs } from './helpers/load-commonjs.js';
 
 const AUTH_METHODS = 'src/ui/sidebar/lib/auth-server-methods.js';
 const SIDEBAR = 'src/ui/sidebar/sidebar.js';
@@ -195,6 +197,8 @@ function loadSidebar({ readyState = 'complete', bridge = true, respond } = {}) {
       ])
     );
   runScript(SIDEBAR, context);
+  // The plugin sends the interface strings with the client identity.
+  if (handlers['client-identity']) handlers['client-identity']({ i18n: englishSidebarI18n() });
   // Start-up only scrolls the login form into view; tests look at what follows.
   mediaCalls.length = 0;
 
@@ -286,6 +290,44 @@ test('the sidebar combines the auth and media mixins on one instance', () => {
 
   const cleared = env.mediaCalls.find((call) => call.name === 'clearAllMediaContent');
   assert.equal(cleared.receiver, env.sidebar, 'media methods run on the sidebar instance');
+  assert.equal(env.dom.get('serverStatus').textContent, 'Not connected');
+});
+
+// --- Interface language ---------------------------------------------------
+
+test('the strings sent with the client identity translate the page and its messages', () => {
+  const env = loadSidebar();
+  const { pickStrings } = loadCommonJs('src/lib/i18n.js');
+  const pl = loadCommonJs('src/i18n/locales/pl.js');
+  const tab = { dataset: { i18n: 'sidebar.tab.movies' }, textContent: 'Movies' };
+  const status = { dataset: { i18n: 'sidebar.status.notConnected' }, textContent: 'Not connected' };
+  const search = {
+    dataset: { i18nPlaceholder: 'sidebar.search.placeholder' },
+    placeholder: 'Search for movies, shows...',
+  };
+  env.dom.groups['[data-i18n]'] = [tab, status];
+  env.dom.groups['[data-i18n-placeholder]'] = [search];
+  env.handlers['client-identity']({ i18n: englishSidebarI18n() });
+  // The sidebar changed this one after the page loaded: it keeps its text.
+  status.textContent = 'Connecting...';
+
+  env.handlers['client-identity']({
+    i18n: { locale: 'pl', strings: pickStrings(pl, ['sidebar.']) },
+  });
+
+  assert.equal(tab.textContent, pl['sidebar.tab.movies']);
+  assert.equal(search.placeholder, pl['sidebar.search.placeholder']);
+  assert.equal(status.textContent, 'Connecting...');
+  env.dom.get('logoutBtn').click();
+  assert.equal(env.dom.get('serverStatus').textContent, pl['sidebar.status.notConnected']);
+});
+
+test('an identity without strings keeps the current language', () => {
+  const env = loadSidebar();
+
+  env.handlers['client-identity']({ deviceId: 'device-1' });
+  env.dom.get('logoutBtn').click();
+
   assert.equal(env.dom.get('serverStatus').textContent, 'Not connected');
 });
 

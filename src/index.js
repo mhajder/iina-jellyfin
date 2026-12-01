@@ -16,6 +16,16 @@ const {
   listVersions,
   createVersionSwitchState,
 } = require('./lib/media-versions.js');
+const { resolveLocale, createTranslator, pickStrings } = require('./lib/i18n.js');
+
+// One file per language, kept in step by tests/i18n.test.js.
+const LOCALES = {
+  en: require('./i18n/locales/en.js'),
+  pl: require('./i18n/locales/pl.js'),
+  de: require('./i18n/locales/de.js'),
+  pt: require('./i18n/locales/pt.js'),
+  es: require('./i18n/locales/es.js'),
+};
 
 const {
   core,
@@ -60,6 +70,48 @@ function consumeReplacementGuard() {
 }
 
 const debugLog = createDebugLogger(preferences, console);
+
+// The interface language: the interface_language preference, or with "auto"
+// IINA's own language when the plugin has a translation for it. Read on
+// every use, so a change in the preferences applies to the next message.
+// IINA before 1.5 has no preferredLocalizations and stays in English.
+let translator = null;
+
+/**
+ * The language "auto" stands for: IINA's own (preferredLocalizations is the
+ * localization IINA matched), or English without a translation for it. Kept
+ * in the auto_language preference, as the settings and help pages cannot ask
+ * IINA and the system language list they can read may disagree with it.
+ */
+function getAutoLocale() {
+  let preferred = [];
+  try {
+    if (typeof utils.preferredLocalizations === 'function') {
+      preferred = utils.preferredLocalizations() || [];
+    }
+  } catch (error) {
+    debugLog(`Could not read the preferred localizations: ${error.message}`);
+  }
+  const locale = resolveLocale('auto', preferred);
+  if (preferences.get('auto_language') !== locale) {
+    preferences.set('auto_language', locale);
+    preferences.sync();
+  }
+  return locale;
+}
+
+function getTranslator() {
+  const locale = resolveLocale(preferences.get('interface_language'), [getAutoLocale()]);
+  if (!translator || translator.locale !== locale) {
+    translator = createTranslator(LOCALES, locale);
+    debugLog(`Interface language: ${locale}`);
+  }
+  return translator;
+}
+
+function t(key, params) {
+  return getTranslator().t(key, params);
+}
 
 const {
   getClientIdentity,
@@ -109,10 +161,15 @@ const fetchItemMetadata = sharedPerFile('metadata', fetchItemMetadataUncached);
 // started once it has.
 const fetchMediaSegments = sharedPerFile('media-segments', fetchMediaSegmentsUncached);
 
-// The webviews cannot read preferences, so the debug_logging flag travels with
-// the client identity they request on load.
+// The webviews cannot read preferences, so the debug_logging flag and the
+// interface strings travel with the client identity they request on load.
 function getWebviewIdentity() {
-  return { ...getClientIdentity(), debugLogging: Boolean(preferences.get('debug_logging')) };
+  const { locale, strings } = getTranslator();
+  return {
+    ...getClientIdentity(),
+    debugLogging: Boolean(preferences.get('debug_logging')),
+    i18n: { locale, strings: pickStrings(strings, ['sidebar.']) },
+  };
 }
 
 const {
@@ -155,6 +212,7 @@ const {
   fetchItemMetadata: fetchItemMetadataUncached,
   secondsToTicks,
   ticksToSeconds,
+  t,
   log: debugLog,
 });
 
@@ -167,6 +225,7 @@ const { setupAutoplayForEpisode, cancelPendingSetup, resetForNewFile, clearQueue
     buildJellyfinHeaders,
     fetchItemMetadata,
     mediaTitleOption,
+    t,
     log: debugLog,
   });
 
@@ -190,6 +249,7 @@ const {
   isJellyfinUrl,
   fetchPlaybackInfo,
   fetchItemMetadata,
+  t,
   log: debugLog,
 });
 
@@ -209,6 +269,7 @@ const mediaSegments = createMediaSegmentsManager({
   // A version without segments of its own uses the item's only if it is the
   // same cut.
   sameCut: isSameCut,
+  t,
   hasNextItem: () => {
     // A looping file starts over at its end instead of going on to the next.
     const loopFile = mpv.getString('loop-file');
@@ -484,10 +545,12 @@ function registerBrowserHandlers(view) {
     if (view === sidebar) {
       if (opened) {
         core.osd(
-          data.title ? `Opened ${data.title} in browser` : 'Opened Jellyfin page in browser'
+          data.title
+            ? t('osd.openedInBrowser', { title: data.title })
+            : t('osd.openedPageInBrowser')
         );
       } else {
-        core.osd('Failed to open Jellyfin page in browser');
+        core.osd(t('osd.openInBrowserFailed'));
       }
     }
   });
@@ -554,7 +617,7 @@ function openJellyfinStandaloneWindow(sessionData) {
       standaloneWindow.setFrame(400, 600, 100, 100);
       standaloneFrameSet = true;
     }
-    standaloneWindow.setProperty({ title: 'Jellyfin Browser', resizable: true });
+    standaloneWindow.setProperty({ title: t('window.browserTitle'), resizable: true });
 
     // Set up message handlers for standalone window.
     // These must be registered after every loadFile() call and cannot be
@@ -595,10 +658,12 @@ function openJellyfinStandaloneWindow(sessionData) {
     debugLog('Standalone Jellyfin browser window opened successfully');
     if (sessionData) {
       core.osd(
-        `Jellyfin Browser opened in standalone window\nServer: ${sessionData.serverUrl.replace(/^https?:\/\//, '')}`
+        t('osd.standaloneOpenedServer', {
+          server: sessionData.serverUrl.replace(/^https?:\/\//, ''),
+        })
       );
     } else {
-      core.osd('Jellyfin Browser opened in standalone window\nPlease login to access your media');
+      core.osd(t('osd.standaloneOpenedLogin'));
     }
   } catch (error) {
     debugLog(`Failed to create standalone window: ${error.message}`);
@@ -607,26 +672,32 @@ function openJellyfinStandaloneWindow(sessionData) {
 
 // Menu items. The version submenu changes with every file, and IINA menu
 // items cannot be added or removed in place, so the whole menu is rebuilt.
+// The language the menu was built in. IINA tells the plugin nothing when a
+// preference changes, so a menu in another language is rebuilt on the next
+// file load.
+let menuLocale = null;
+
 function buildMenu(versions, { update = false } = {}) {
+  menuLocale = getTranslator().locale;
   menu.removeAllItems();
 
   // A retry from the menu must ask the server again, not reuse the response
   // that left the file without subtitles or a title.
   menu.addItem(
-    menu.item('Download Jellyfin Subtitles', () => {
+    menu.item(t('menu.downloadSubtitles'), () => {
       forgetItemRequests();
       manualDownloadSubtitles();
     })
   );
   menu.addItem(
-    menu.item('Set Jellyfin Title', () => {
+    menu.item(t('menu.setTitle'), () => {
       forgetItemRequests();
       manualSetTitle();
     })
   );
   menu.addItem(
     menu.item(
-      'Show Jellyfin Browser',
+      t('menu.showBrowser'),
       () => {
         showJellyfinBrowser();
       },
@@ -639,12 +710,12 @@ function buildMenu(versions, { update = false } = {}) {
   // Does nothing outside an intro, recap, credits, preview or commercial
   // segment, and only says why while the resume seek is still landing.
   menu.addItem(
-    menu.item('Skip Intro/Credits', () => mediaSegments.skip(), { keyBinding: 'Meta+Shift+k' })
+    menu.item(t('menu.skipSegment'), () => mediaSegments.skip(), { keyBinding: 'Meta+Shift+k' })
   );
 
   // Only items with more than one version get the submenu.
   if (versions.length > 1) {
-    const versionMenu = menu.item('Jellyfin Version');
+    const versionMenu = menu.item(t('menu.version'));
     for (const version of versions) {
       versionMenu.addSubMenuItem(
         menu.item(version.label, () => switchVersion(version), { selected: version.current })
@@ -669,7 +740,7 @@ const versionSwitch = createVersionSwitchState();
  */
 async function updateVersionMenu(jellyfinInfo, fileUrl) {
   const request = ++versionMenuRequest;
-  if (versionMenuFile) {
+  if (versionMenuFile || menuLocale !== getTranslator().locale) {
     versionMenuFile = null;
     buildMenu([], { update: true });
   }
@@ -680,7 +751,7 @@ async function updateVersionMenu(jellyfinInfo, fileUrl) {
     const playbackInfo = await fetchPlaybackInfo(serverBase, itemId, apiKey);
     if (request !== versionMenuRequest) return;
 
-    const versions = listVersions(playbackInfo, mediaSourceId);
+    const versions = listVersions(playbackInfo, mediaSourceId, t);
     if (versions.length < 2) return;
 
     const playing = versions.find((version) => version.current);
@@ -703,7 +774,7 @@ function switchVersion(version) {
   const position = Number(core.status.position) || 0;
   debugLog(`Switching ${playing.itemId} to version ${version.id} at ${position}s`);
   versionSwitch.begin(playing.itemId, version.id, position);
-  core.osd(`Switching to ${version.label}`);
+  core.osd(t('osd.switchingVersion', { version: version.label }));
   openInCurrentWindow(
     withMediaSourceId(playing.url, version.id),
     mpv.getString('media-title') || null
@@ -813,7 +884,7 @@ function handlePlayMediaList(message) {
 
   if (items.length === 0) {
     debugLog('No playable items in list');
-    core.osd('Nothing to play');
+    core.osd(t('osd.nothingToPlay'));
     return;
   }
 
@@ -821,9 +892,9 @@ function handlePlayMediaList(message) {
 
   try {
     if (queuedItems.length > 0) {
-      core.osd(`Playing ${items.length} tracks, starting with: ${firstItem.title}`);
+      core.osd(t('osd.playingTracks', { count: items.length, title: firstItem.title }));
     } else {
-      core.osd(`Opening: ${firstItem.title}`);
+      core.osd(t('osd.opening', { title: firstItem.title }));
     }
 
     // The rest can only be appended once the first item has loaded. core.open()
@@ -843,7 +914,7 @@ function handlePlayMediaList(message) {
     debugLog(`Holding ${queuedItems.length} item(s) until the first one loads`);
   } catch (error) {
     debugLog('Error playing media list: ' + error);
-    core.osd('Failed to play tracks');
+    core.osd(t('osd.playTracksFailed'));
   }
 }
 
@@ -860,7 +931,7 @@ function handlePlayMedia(message) {
   // Same answer as handlePlayMediaList: never hand core.open an undefined URL.
   if (!streamUrl) {
     debugLog('play-media without a stream URL, nothing to open');
-    core.osd('Nothing to play');
+    core.osd(t('osd.nothingToPlay'));
     return;
   }
   debugLog(`Opening media: ${title} - ${streamUrl}`);
@@ -871,17 +942,17 @@ function handlePlayMedia(message) {
 
     if (openInNewWindow) {
       debugLog('Opening media in new instance: ' + streamUrl);
-      core.osd(`Opening in new window: ${title}`);
+      core.osd(t('osd.openingInNewWindow', { title }));
       openInNewInstance(streamUrl, title);
     } else {
-      core.osd(`Opening: ${title}`);
+      core.osd(t('osd.opening', { title }));
       openInCurrentWindow(streamUrl, title);
     }
 
     debugLog('Successfully initiated media opening: ' + streamUrl);
   } catch (error) {
     debugLog('Error opening media: ' + error);
-    core.osd('Failed to open media');
+    core.osd(t('osd.openMediaFailed'));
 
     // No clipboard API is exposed to plugins, so the URL only goes to the log
     debugLog(`URL that failed to open: ${streamUrl}`);
@@ -955,7 +1026,7 @@ mpv.addHook('on_preloaded', 50, async (next) => {
     }
 
     // Replaces the file's own chapters; without segments they stay.
-    const chapters = segmentChapters(segments, mpv.getNumber('duration'));
+    const chapters = segmentChapters(segments, mpv.getNumber('duration'), t);
     if (!chapters) return;
     mpv.set('chapter-list', chapters);
     debugLog(

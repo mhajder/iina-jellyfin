@@ -45,7 +45,36 @@
     "auto_skip_preview": false,
     "auto_skip_commercial": false,
     "auto_skip_countdown": true,
-    "segment_chapters_enabled": false
+    "segment_chapters_enabled": false,
+    "interface_language": "auto",
+    "auto_language": ""
+  },
+  "localized": {
+    "en": {
+      "name": "Jellyfin",
+      "description": "Jellyfin plugin for IINA, enabling seamless media playback and subtitle management.",
+      "sidebarTab": { "name": "Jellyfin" }
+    },
+    "pl": {
+      "name": "Jellyfin",
+      "description": "Wtyczka Jellyfin dla IINA: wygodne odtwarzanie multimediów i zarządzanie napisami.",
+      "sidebarTab": { "name": "Jellyfin" }
+    },
+    "de": {
+      "name": "Jellyfin",
+      "description": "Jellyfin-Plugin für IINA für nahtlose Medienwiedergabe und Untertitelverwaltung.",
+      "sidebarTab": { "name": "Jellyfin" }
+    },
+    "pt": {
+      "name": "Jellyfin",
+      "description": "Plugin Jellyfin para o IINA, para uma reprodução de multimédia fluida e gestão de legendas.",
+      "sidebarTab": { "name": "Jellyfin" }
+    },
+    "es": {
+      "name": "Jellyfin",
+      "description": "Plugin de Jellyfin para IINA que permite una reproducción multimedia fluida y la gestión de subtítulos.",
+      "sidebarTab": { "name": "Jellyfin" }
+    }
   },
   "ghRepo": "mhajder/iina-jellyfin",
   "ghVersion": 19

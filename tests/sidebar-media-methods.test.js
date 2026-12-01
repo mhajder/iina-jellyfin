@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import vm from 'node:vm';
 import { runScript } from './helpers/load-commonjs.js';
+import { sidebarT } from './helpers/i18n.js';
 
 const SERVER = 'https://jf.example.com';
 const TOKEN = 'tok-123';
@@ -190,8 +191,8 @@ function createClient({ bridge = true } = {}) {
   const context = vm.createContext(globals);
   runScript('src/ui/sidebar/lib/auth-server-methods.js', context);
   runScript('src/ui/sidebar/lib/media-methods.js', context);
-  const authMethods = context.window.createSidebarAuthServerMethods(() => {});
-  const mediaMethods = context.window.createSidebarMediaMethods(() => {});
+  const authMethods = context.window.createSidebarAuthServerMethods(() => {}, sidebarT);
+  const mediaMethods = context.window.createSidebarMediaMethods(() => {}, sidebarT);
 
   const http = createHttp();
   const client = {

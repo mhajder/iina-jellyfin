@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import vm from 'node:vm';
 import { runScript } from './helpers/load-commonjs.js';
+import { englishT } from './helpers/i18n.js';
 
 function createTracker(overrides = {}, globals = {}) {
   const status = { position: 0, duration: 3600, paused: false };
@@ -21,6 +22,7 @@ function createTracker(overrides = {}, globals = {}) {
   runScript('src/lib/playback-tracking.js', context);
 
   const tracker = context.module.exports.createPlaybackTrackingManager({
+    t: englishT,
     core: { status, seekTo() {}, osd() {} },
     http: {
       async post(url, options) {

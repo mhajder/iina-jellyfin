@@ -2,11 +2,13 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <title>Jellyfin Plugin Preferences</title>
+    <title data-i18n="prefs.pageTitle">Jellyfin Plugin Preferences</title>
     <!--
       IINA binds every element with data-pref-key to the preference of that
-      name (data-type="bool" for checkboxes) and saves changes on its own, so
-      this page needs no script. Keys must match preferenceDefaults in Info.json.
+      name (data-type="bool" for checkboxes) and saves changes on its own.
+      Keys must match preferenceDefaults in Info.json. The language select is
+      bound by the script at the end, as IINA binds only inputs. data-i18n*
+      attributes name the strings in src/i18n/locales.
     -->
     <style>
       :root {
@@ -91,6 +93,11 @@
         margin-top: 4px;
       }
 
+      select {
+        min-width: 200px;
+        font: inherit;
+      }
+
       input[type='text'] {
         width: 100%;
         padding: 4px 6px;
@@ -114,14 +121,34 @@
   </head>
 
   <body>
-    <h2>Playback</h2>
+    <h2 data-i18n="prefs.section.interface">Interface</h2>
+
+    <div class="pref field">
+      <label for="interface-language" data-i18n="prefs.language.label">Language</label>
+      <select id="interface-language">
+        <option value="auto" data-i18n="prefs.language.auto">Automatic (IINA's language)</option>
+        <option value="en">English</option>
+        <option value="pl">Polski</option>
+        <option value="de">Deutsch</option>
+        <option value="pt">Português</option>
+        <option value="es">Español</option>
+      </select>
+      <p class="help" data-i18n="prefs.language.help">
+        The language of the Jellyfin browser, menus, on-screen messages, this page and the help.
+        Automatic uses the language IINA is shown in, or English when the plugin is not translated
+        into it. On-screen messages switch at once, the plugin menu with the next file you open, and
+        the Jellyfin browser in the next player window.
+      </p>
+    </div>
+
+    <h2 data-i18n="prefs.section.playback">Playback</h2>
 
     <div class="pref check">
       <label>
         <input type="checkbox" data-type="bool" data-pref-key="open_in_new_window" />
-        Open media in a new IINA window
+        <span data-i18n="prefs.openInNewWindow.label">Open media in a new IINA window</span>
       </label>
-      <p class="help">
+      <p class="help" data-i18n="prefs.openInNewWindow.help">
         Play what you pick in the Jellyfin browser in a separate window, so you can keep browsing.
         Turn off to play in the current window.
       </p>
@@ -130,9 +157,9 @@
     <div class="pref check">
       <label>
         <input type="checkbox" data-type="bool" data-pref-key="set_video_title" />
-        Show the Jellyfin title
+        <span data-i18n="prefs.setVideoTitle.label">Show the Jellyfin title</span>
       </label>
-      <p class="help">
+      <p class="help" data-i18n="prefs.setVideoTitle.help">
         Show the movie or episode title from Jellyfin instead of the file name from the stream URL.
       </p>
     </div>
@@ -140,9 +167,9 @@
     <div class="pref check">
       <label>
         <input type="checkbox" data-type="bool" data-pref-key="autoplay_next_episode" />
-        Autoplay the next episode
+        <span data-i18n="prefs.autoplayNextEpisode.label">Autoplay the next episode</span>
       </label>
-      <p class="help">
+      <p class="help" data-i18n="prefs.autoplayNextEpisode.help">
         While an episode plays, queue the next one in the series, continuing into the next season,
         so it starts when the current one ends.
       </p>
@@ -151,9 +178,9 @@
     <div class="pref check">
       <label>
         <input type="checkbox" data-type="bool" data-pref-key="skip_intro_credits_enabled" />
-        Skip intro and credits
+        <span data-i18n="prefs.skipIntroCredits.label">Skip intro and credits</span>
       </label>
-      <p class="help">
+      <p class="help" data-i18n="prefs.skipIntroCredits.help">
         Jump past intros, recaps, credits, previews and commercials with ⌘⇧K, a button or
         automatically, using the times from the server. Needs Jellyfin 10.10 or newer with a segment
         plugin such as Intro Skipper on the server.
@@ -163,9 +190,11 @@
     <div class="pref check depends">
       <label>
         <input type="checkbox" data-type="bool" data-pref-key="skip_segments_enabled" />
-        Show a Skip Intro / Skip Credits button
+        <span data-i18n="prefs.skipSegmentsButton.label"
+          >Show a Skip Intro / Skip Credits button</span
+        >
       </label>
-      <p class="help">
+      <p class="help" data-i18n="prefs.skipSegmentsButton.help">
         During an intro, recap, credits, preview or commercial, show a button to jump past it. When
         the credits run to the end and another episode is queued, it reads Next Episode, or Play
         Next when something else follows in the playlist.
@@ -175,41 +204,51 @@
     <div class="pref check depends">
       <label>
         <input type="checkbox" data-type="bool" data-pref-key="auto_skip_intro" />
-        Skip intros and recaps automatically
+        <span data-i18n="prefs.autoSkipIntro.label">Skip intros and recaps automatically</span>
       </label>
-      <p class="help">Jump past each intro and recap once, without pressing the button.</p>
+      <p class="help" data-i18n="prefs.autoSkipIntro.help">
+        Jump past each intro and recap once, without pressing the button.
+      </p>
     </div>
 
     <div class="pref check depends">
       <label>
         <input type="checkbox" data-type="bool" data-pref-key="auto_skip_outro" />
-        Skip credits automatically
+        <span data-i18n="prefs.autoSkipOutro.label">Skip credits automatically</span>
       </label>
-      <p class="help">Jump past the credits once, without pressing the button.</p>
+      <p class="help" data-i18n="prefs.autoSkipOutro.help">
+        Jump past the credits once, without pressing the button.
+      </p>
     </div>
 
     <div class="pref check depends">
       <label>
         <input type="checkbox" data-type="bool" data-pref-key="auto_skip_preview" />
-        Skip previews automatically
+        <span data-i18n="prefs.autoSkipPreview.label">Skip previews automatically</span>
       </label>
-      <p class="help">Jump past the "next time on" preview once, without pressing the button.</p>
+      <p class="help" data-i18n="prefs.autoSkipPreview.help">
+        Jump past the "next time on" preview once, without pressing the button.
+      </p>
     </div>
 
     <div class="pref check depends">
       <label>
         <input type="checkbox" data-type="bool" data-pref-key="auto_skip_commercial" />
-        Skip commercials automatically
+        <span data-i18n="prefs.autoSkipCommercial.label">Skip commercials automatically</span>
       </label>
-      <p class="help">Jump past each commercial break once, without pressing the button.</p>
+      <p class="help" data-i18n="prefs.autoSkipCommercial.help">
+        Jump past each commercial break once, without pressing the button.
+      </p>
     </div>
 
     <div class="pref check depends">
       <label>
         <input type="checkbox" data-type="bool" data-pref-key="auto_skip_countdown" />
-        Count down before skipping automatically
+        <span data-i18n="prefs.autoSkipCountdown.label"
+          >Count down before skipping automatically</span
+        >
       </label>
-      <p class="help">
+      <p class="help" data-i18n="prefs.autoSkipCountdown.help">
         Wait 5 seconds of playback with a Cancel button before an automatic skip. Turn off to skip
         straight away.
       </p>
@@ -218,9 +257,9 @@
     <div class="pref check depends">
       <label>
         <input type="checkbox" data-type="bool" data-pref-key="segment_chapters_enabled" />
-        Mark intros and credits as chapters
+        <span data-i18n="prefs.segmentChapters.label">Mark intros and credits as chapters</span>
       </label>
-      <p class="help">
+      <p class="help" data-i18n="prefs.segmentChapters.help">
         Replace the file's own chapters with where each intro, recap, credits, preview and
         commercial starts and ends, so they show in IINA's chapter list. Files without any on the
         server keep their chapters. To see them as marks on the seek bar, also turn on IINA's
@@ -229,17 +268,19 @@
       </p>
     </div>
 
-    <h2>Languages &amp; Subtitles</h2>
+    <h2 data-i18n="prefs.section.languages">Languages &amp; Subtitles</h2>
 
     <div class="pref field">
-      <label for="preferred-languages">Preferred languages</label>
+      <label for="preferred-languages" data-i18n="prefs.preferredLanguages.label"
+        >Preferred languages</label
+      >
       <input
         id="preferred-languages"
         type="text"
         placeholder="en,eng"
         data-pref-key="preferred_languages"
       />
-      <p class="help">
+      <p class="help" data-i18n-html="prefs.preferredLanguages.help">
         Comma-separated, most preferred first, e.g. <code>pol,eng</code>. 2- and 3-letter codes both
         work (<code>en</code> and <code>eng</code> mean the same language). Used for the subtitle
         downloads and the track selection below.
@@ -249,15 +290,17 @@
     <div class="pref check">
       <label>
         <input type="checkbox" data-type="bool" data-pref-key="select_preferred_tracks" />
-        Pick audio and subtitles in my languages
+        <span data-i18n="prefs.selectPreferredTracks.label"
+          >Pick audio and subtitles in my languages</span
+        >
       </label>
-      <p class="help">
+      <p class="help" data-i18n-html="prefs.selectPreferredTracks.help">
         When playback starts, switch to the audio in your most preferred language, never a
         commentary or audio description. Unless <strong>Always show subtitles</strong> is on,
         subtitles are turned on only when the audio is not in a language you rank higher; otherwise
         only a signs/songs track in the audio's language is used, if there is one.
       </p>
-      <p class="help">
+      <p class="help" data-i18n="prefs.selectPreferredTracks.iinaNote">
         A preferred audio or subtitle language set in IINA's own settings takes precedence.
       </p>
     </div>
@@ -265,9 +308,9 @@
     <div class="pref check depends">
       <label>
         <input type="checkbox" data-type="bool" data-pref-key="subtitles_always_on" />
-        Always show subtitles
+        <span data-i18n="prefs.subtitlesAlwaysOn.label">Always show subtitles</span>
       </label>
-      <p class="help">
+      <p class="help" data-i18n="prefs.subtitlesAlwaysOn.help">
         Also turn on full subtitles in the audio's own language. Subtitles in a language you rank
         below the audio's stay off. Needs the option above, and has no effect when a preferred
         subtitle language is set in IINA's own settings.
@@ -277,9 +320,9 @@
     <div class="pref check">
       <label>
         <input type="checkbox" data-type="bool" data-pref-key="auto_download_enabled" />
-        Download subtitles automatically
+        <span data-i18n="prefs.autoDownload.label">Download subtitles automatically</span>
       </label>
-      <p class="help">
+      <p class="help" data-i18n="prefs.autoDownload.help">
         When Jellyfin media opens, download its external subtitle files in your preferred languages.
         Subtitles inside the video file need no download; IINA reads them directly.
       </p>
@@ -288,19 +331,21 @@
     <div class="pref check">
       <label>
         <input type="checkbox" data-type="bool" data-pref-key="download_all_subtitles" />
-        Download subtitles in every language
+        <span data-i18n="prefs.downloadAll.label">Download subtitles in every language</span>
       </label>
-      <p class="help">Ignore the preferred languages when downloading external subtitles.</p>
+      <p class="help" data-i18n="prefs.downloadAll.help">
+        Ignore the preferred languages when downloading external subtitles.
+      </p>
     </div>
 
-    <h2>Progress &amp; Account</h2>
+    <h2 data-i18n="prefs.section.progress">Progress &amp; Account</h2>
 
     <div class="pref check">
       <label>
         <input type="checkbox" data-type="bool" data-pref-key="sync_playback_progress" />
-        Sync playback progress with Jellyfin
+        <span data-i18n="prefs.syncProgress.label">Sync playback progress with Jellyfin</span>
       </label>
-      <p class="help">
+      <p class="help" data-i18n="prefs.syncProgress.help">
         Resume where you left off, report your position to Jellyfin every 10 seconds, and mark items
         watched at 95%.
       </p>
@@ -309,9 +354,11 @@
     <div class="pref check depends">
       <label>
         <input type="checkbox" data-type="bool" data-pref-key="use_connected_account" />
-        Report to my signed-in account, not the link's
+        <span data-i18n="prefs.useConnectedAccount.label"
+          >Report to my signed-in account, not the link's</span
+        >
       </label>
-      <p class="help">
+      <p class="help" data-i18n="prefs.useConnectedAccount.help">
         Record progress and watched status in the account you signed into in the Jellyfin browser,
         instead of the account whose API key is in the playing link. Useful with Syncplay: everyone
         opens the same link, and each viewer's progress goes to their own account. Falls back to the
@@ -322,23 +369,23 @@
     <div class="pref check">
       <label>
         <input type="checkbox" data-type="bool" data-pref-key="auto_login_enabled" />
-        Sign in from Jellyfin links
+        <span data-i18n="prefs.autoLogin.label">Sign in from Jellyfin links</span>
       </label>
-      <p class="help">
+      <p class="help" data-i18n="prefs.autoLogin.help">
         When you open a Jellyfin link that contains an API key (such as a download link), save that
         server so the Jellyfin browser signs in automatically. Saved servers stay until you remove
         them in the browser.
       </p>
     </div>
 
-    <h2>Notifications &amp; Troubleshooting</h2>
+    <h2 data-i18n="prefs.section.notifications">Notifications &amp; Troubleshooting</h2>
 
     <div class="pref check">
       <label>
         <input type="checkbox" data-type="bool" data-pref-key="show_notifications" />
-        Show subtitle notifications
+        <span data-i18n="prefs.showNotifications.label">Show subtitle notifications</span>
       </label>
-      <p class="help">
+      <p class="help" data-i18n="prefs.showNotifications.help">
         Show an on-screen message when subtitles are downloaded, when none match, or when the
         download fails.
       </p>
@@ -347,12 +394,36 @@
     <div class="pref check">
       <label>
         <input type="checkbox" data-type="bool" data-pref-key="debug_logging" />
-        Debug logging
+        <span data-i18n="prefs.debugLogging.label">Debug logging</span>
       </label>
-      <p class="help">
+      <p class="help" data-i18n="prefs.debugLogging.help">
         Write detailed logs (requests, URL parsing, track choices) to IINA's log for troubleshooting
         and bug reports. API keys and tokens are removed from the logs.
       </p>
     </div>
+
+    <script src="src/lib/i18n.js"></script>
+    <script src="src/i18n/locales/en.js"></script>
+    <script src="src/i18n/locales/pl.js"></script>
+    <script src="src/i18n/locales/de.js"></script>
+    <script src="src/i18n/locales/pt.js"></script>
+    <script src="src/i18n/locales/es.js"></script>
+    <script src="src/i18n/page.js"></script>
+    <script>
+      (function () {
+        const page = window.JellyfinPage;
+        const select = document.getElementById('interface-language');
+        page.start((language) => {
+          // A stored value without an option would leave the select blank.
+          const known = Array.from(select.options).some((option) => option.value === language);
+          select.value = known ? language : 'auto';
+        });
+        select.addEventListener('change', () => {
+          const prefs = page.preferences();
+          if (prefs) prefs.set('interface_language', select.value);
+          page.render(select.value);
+        });
+      })();
+    </script>
   </body>
 </html>

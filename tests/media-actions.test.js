@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import vm from 'node:vm';
 import { loadCommonJs, runScript } from './helpers/load-commonjs.js';
+import { englishT } from './helpers/i18n.js';
 
 function loadMediaActions(deps = {}, globals = {}) {
   const context = vm.createContext({
@@ -15,6 +16,7 @@ function loadMediaActions(deps = {}, globals = {}) {
   const calls = { mpvCommand: [], mpvSet: [], title: '', titleSetLocally: false };
   const prefs = { set_video_title: true, preferred_languages: 'en' };
   const manager = context.module.exports.createMediaActionsManager({
+    t: englishT,
     core: {
       osd() {},
       status: {},

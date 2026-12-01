@@ -32,6 +32,14 @@ pnpm run check
 - Try it in IINA against a real Jellyfin server: open a Jellyfin URL and play something from the sidebar.
 - Update the README when you add a setting or change behavior.
 
+## Translations
+
+Interface strings live in `src/i18n/locales/<code>.js`, help page text in `src/i18n/help/<code>.js`. English (`en`) is the source and the fallback for any missing string.
+
+- To change or add a string, edit the English file first, then every other language. `pnpm test` fails when a language is missing a key or has different `{placeholders}` or HTML tags than English.
+- To add a language, copy both English files to the new code and translate the values, then add the code to `SUPPORTED_LOCALES` in `src/lib/i18n.js`, `LOCALES` in `src/index.js`, the `<script>` tags in `pref.html` and `help.html`, the language `<select>` in `pref.html`, and `localized` in `Info.json`.
+- Keep the names of IINA's own menus and settings as IINA shows them in that language, for example its Plugin menu.
+
 ## Commit messages
 
 Use [Conventional Commits](https://www.conventionalcommits.org/), for example `feat(sidebar): add a favorites tab` or `fix: keep subtitles in the preferred language`. Pull requests are squash-merged, and release-please builds the changelog and the next version from them.

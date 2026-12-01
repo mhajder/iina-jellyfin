@@ -9,6 +9,7 @@ function createPlaybackTrackingManager({
   fetchItemMetadata,
   secondsToTicks,
   ticksToSeconds,
+  t = (key) => key,
   log,
 }) {
   let currentPlaybackSession = null;
@@ -182,7 +183,9 @@ function createPlaybackTrackingManager({
           if (preferences.get('show_notifications')) {
             const minutes = Math.floor(resumePosition / 60);
             const seconds = Math.floor(resumePosition % 60);
-            core.osd(`Resuming at ${minutes}:${seconds.toString().padStart(2, '0')}`);
+            core.osd(
+              t('osd.resumingAt', { time: `${minutes}:${seconds.toString().padStart(2, '0')}` })
+            );
           }
         } catch (error) {
           log(`Error seeking to resume position: ${error.message}`);
@@ -361,7 +364,7 @@ function createPlaybackTrackingManager({
         (response.statusCode === 200 || response.statusCode === 204) &&
         preferences.get('show_notifications')
       ) {
-        core.osd('Marked as watched in Jellyfin');
+        core.osd(t('osd.markedWatched'));
       }
 
       return response.statusCode === 200 || response.statusCode === 204;
