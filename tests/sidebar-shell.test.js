@@ -142,7 +142,8 @@ function createDom(readyState) {
       (documentListeners[type] ||= []).push(listener);
     },
   };
-  const fire = (type) => (documentListeners[type] || []).forEach((listener) => listener());
+  const fire = (type, event = {}) =>
+    (documentListeners[type] || []).forEach((listener) => listener(event));
   return { document, get, groups, fire };
 }
 
@@ -173,6 +174,8 @@ function loadSidebar({ readyState = 'complete', bridge = true, respond } = {}) {
   };
 
   const windowListeners = {};
+  // Timeouts run only when a test says so.
+  const timeouts = [];
   const context = vm.createContext({
     window: {
       addEventListener(type, listener) {
@@ -183,6 +186,7 @@ function loadSidebar({ readyState = 'complete', bridge = true, respond } = {}) {
     console: { log: (line) => logged.push(line) },
     fetch,
     setInterval: () => 0,
+    setTimeout: (callback, ms) => timeouts.push({ callback, ms }),
     clearInterval() {},
   });
   if (bridge) {
@@ -216,6 +220,10 @@ function loadSidebar({ readyState = 'complete', bridge = true, respond } = {}) {
     dom,
     handlers,
     fireWindow: (type) => (windowListeners[type] || []).forEach((listener) => listener()),
+    timeouts,
+    runTimeouts: (filter = () => true) => {
+      for (const timeout of timeouts.splice(0).filter(filter)) timeout.callback();
+    },
     posted,
     postedNames: () => posted.map((message) => message.name),
     logged,
@@ -624,6 +632,84 @@ test('focus or a visible page refreshes the shown content at most every 15 secon
   env.dom.document.visibilityState = 'visible';
   env.dom.fire('visibilitychange');
   assert.equal(refreshes(), 2);
+});
+
+test('a quiet reload waits for a held mouse button, until the click after it is handled', async () => {
+  const env = loadSidebar();
+  const resolved = [];
+  const wait = (label) => env.sidebar.whenPointerReleased().then(() => resolved.push(label));
+
+  await wait('nothing held');
+  assert.deepEqual(resolved, ['nothing held']);
+
+  env.dom.fire('mousedown');
+  wait('held');
+  await flush();
+  assert.deepEqual(resolved, ['nothing held'], 'waits while the button is held');
+
+  env.dom.fire('mouseup');
+  await flush();
+  assert.deepEqual(resolved, ['nothing held'], 'the click after mouseup goes first');
+  env.runTimeouts((timeout) => timeout.ms === 0);
+  await flush();
+  assert.deepEqual(resolved, ['nothing held', 'held']);
+});
+
+test('a held button released outside the page, or never, does not hold a reload for good', async () => {
+  const env = loadSidebar();
+  const resolved = [];
+
+  env.dom.fire('mousedown');
+  env.sidebar.whenPointerReleased().then(() => resolved.push('blur'));
+  env.fireWindow('blur');
+  env.runTimeouts((timeout) => timeout.ms === 0);
+  await flush();
+  assert.deepEqual(resolved, ['blur']);
+
+  env.dom.fire('mousedown');
+  env.sidebar.whenPointerReleased().then(() => resolved.push('timeout'));
+  await flush();
+  assert.equal(resolved.length, 1);
+  env.runTimeouts((timeout) => timeout.ms === 2000);
+  await flush();
+  assert.deepEqual(resolved, ['blur', 'timeout']);
+});
+
+test('a held button the page never saw released counts as released on the next move', async () => {
+  const env = loadSidebar();
+  const resolved = [];
+  // A native select menu takes the mouseup.
+  env.dom.fire('mousedown');
+  env.sidebar.whenPointerReleased().then(() => resolved.push('released'));
+
+  env.dom.fire('mousemove', { buttons: 1 });
+  env.runTimeouts((timeout) => timeout.ms === 0);
+  await flush();
+  assert.deepEqual(resolved, [], 'a drag with the button still held keeps waiting');
+
+  env.dom.fire('mousemove', { buttons: 0 });
+  env.runTimeouts((timeout) => timeout.ms === 0);
+  await flush();
+  assert.deepEqual(resolved, ['released']);
+  assert.equal(env.sidebar.pointerDown, false);
+});
+
+test('a failed refresh on focus is logged, not left unhandled', async () => {
+  const env = loadSidebar();
+  env.handlers['client-identity']({ debugLogging: true, i18n: englishSidebarI18n() });
+  env.sidebar.refreshVisibleContent = async () => {
+    throw new Error('episodeList is missing');
+  };
+
+  env.sidebar.lastFocusRefresh -= 15000;
+  env.fireWindow('focus');
+  await flush();
+
+  assert.ok(
+    env.logged.some((line) =>
+      String(line).includes('Error refreshing the browser after it was shown again')
+    )
+  );
 });
 
 test('the sidebar starts in a page without window listeners', () => {

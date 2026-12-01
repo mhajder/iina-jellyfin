@@ -58,6 +58,20 @@ window.createSidebarMediaMethods = function createSidebarMediaMethods(debugLog, 
       }
     },
 
+    /**
+     * Whether a quiet reload may replace its list now. It waits while a mouse
+     * button is held: the click that brought the browser back into focus
+     * started the reload, and replacing the row under the pointer before the
+     * button is released would swallow that click. Afterwards the reply must
+     * still be the latest.
+     */
+    async mayRenderQuietly(key, requestId) {
+      if (typeof this.whenPointerReleased === 'function') {
+        await this.whenPointerReleased();
+      }
+      return this.isLatestRequest(key, requestId);
+    },
+
     isLoadPending(key) {
       const pending = this.pendingLoads ? this.pendingLoads[key] : undefined;
       return pending !== undefined && pending === this.requestIds[key];
@@ -291,6 +305,7 @@ window.createSidebarMediaMethods = function createSidebarMediaMethods(debugLog, 
         });
 
         if (!this.isLatestRequest('continueWatching', requestId)) return;
+        if (silent && !(await this.mayRenderQuietly('continueWatching', requestId))) return;
 
         if (response.data && response.data.Items && response.data.Items.length > 0) {
           this.renderMediaList(response.data.Items, container);
@@ -333,6 +348,7 @@ window.createSidebarMediaMethods = function createSidebarMediaMethods(debugLog, 
         });
 
         if (!this.isLatestRequest('nextUp', requestId)) return;
+        if (silent && !(await this.mayRenderQuietly('nextUp', requestId))) return;
 
         if (response.data && response.data.Items && response.data.Items.length > 0) {
           this.renderMediaList(response.data.Items, container);
@@ -1174,10 +1190,9 @@ window.createSidebarMediaMethods = function createSidebarMediaMethods(debugLog, 
         const seasonId = document.getElementById('seasonSelect').value;
         if (!seasonId) return;
         debugLog('Refreshing the episode list after the browser was shown again');
-        await this.loadEpisodes(seasonId, {
-          silent: true,
-          selectEpisodeId: this.selectedEpisode ? this.selectedEpisode.Id : null,
-        });
+        // The selected episode is kept: loadEpisodes reads it when the list
+        // arrives, so a pick made meanwhile is the one kept.
+        await this.loadEpisodes(seasonId, { silent: true });
         return;
       }
 
@@ -1240,8 +1255,13 @@ window.createSidebarMediaMethods = function createSidebarMediaMethods(debugLog, 
         );
 
         if (!this.isLatestRequest('episodes', requestId)) return;
+        if (silent && !(await this.mayRenderQuietly('episodes', requestId))) return;
 
-        if (response.data && response.data.Items) {
+        // A quiet reload keeps whatever is selected now, which may have been
+        // picked while the request was out.
+        if (silent) selectEpisodeId = this.selectedEpisode ? this.selectedEpisode.Id : null;
+
+        if (response.data && response.data.Items && response.data.Items.length > 0) {
           episodeList.innerHTML = '';
           let selectedEl = null;
           response.data.Items.forEach((episode) => {
@@ -1312,6 +1332,8 @@ window.createSidebarMediaMethods = function createSidebarMediaMethods(debugLog, 
           }
         } else {
           episodeList.innerHTML = state('empty-state', 'sidebar.episodes.none');
+          // No row is left to show a selection, so nothing may stay playable.
+          this.clearEpisodeSelection();
         }
       } catch (error) {
         debugLog('Error loading episodes:', error);
@@ -1348,6 +1370,10 @@ window.createSidebarMediaMethods = function createSidebarMediaMethods(debugLog, 
       this.selectedSeason = null;
       document.getElementById('playEpisodeBtn').disabled = true;
       document.getElementById('openEpisodeInJellyfinBtn').disabled = true;
+      // Seasons, Next Up or episodes still in flight belong to the series
+      // left behind and must not fill (or select in) the hidden section.
+      this.nextRequestId('seasons');
+      this.nextRequestId('episodes');
       // Clear episode list and season dropdown so stale data isn't shown next time
       document.getElementById('episodeList').innerHTML = '';
       document.getElementById('seasonSelect').innerHTML = '';

@@ -102,6 +102,9 @@ let i18nStrings = {};
 
 // The least time between two reloads of the shown content on focus.
 const FOCUS_REFRESH_INTERVAL_MS = 15000;
+// How long a quiet reload waits for a held mouse button before it renders
+// anyway: the release can happen outside the window and never arrive.
+const POINTER_RELEASE_MAX_WAIT_MS = 2000;
 
 function t(key, params) {
   const template = Object.prototype.hasOwnProperty.call(i18nStrings, key) ? i18nStrings[key] : key;
@@ -415,12 +418,15 @@ class JellyfinSidebar {
    * per FOCUS_REFRESH_INTERVAL_MS, counted from start-up, which just loaded.
    */
   setupRefreshOnFocus() {
+    this.setupPointerTracking();
     this.lastFocusRefresh = Date.now();
     const refresh = () => {
       const now = Date.now();
       if (now - this.lastFocusRefresh < FOCUS_REFRESH_INTERVAL_MS) return;
       this.lastFocusRefresh = now;
-      this.refreshVisibleContent();
+      Promise.resolve(this.refreshVisibleContent()).catch((error) => {
+        debugLog('Error refreshing the browser after it was shown again:', error);
+      });
     };
 
     if (typeof window.addEventListener === 'function') {
@@ -428,6 +434,58 @@ class JellyfinSidebar {
     }
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible') refresh();
+    });
+  }
+
+  /**
+   * Tracks whether a mouse button is held in the page, for
+   * whenPointerReleased. Captured, so no handler that stops propagation
+   * hides a press or a release.
+   */
+  setupPointerTracking() {
+    this.pointerDown = false;
+    this.pointerWaiters = [];
+    const release = () => {
+      if (!this.pointerDown) return;
+      this.pointerDown = false;
+      const waiters = this.pointerWaiters.splice(0);
+      // After the click that follows mouseup has been handled.
+      setTimeout(() => waiters.forEach((resume) => resume()), 0);
+    };
+    document.addEventListener(
+      'mousedown',
+      () => {
+        this.pointerDown = true;
+      },
+      true
+    );
+    document.addEventListener('mouseup', release, true);
+    // A release the page never saw (a native select menu takes the mouseup)
+    // shows on the next move with no button held.
+    document.addEventListener(
+      'mousemove',
+      (e) => {
+        if (e.buttons === 0) release();
+      },
+      true
+    );
+    if (typeof window.addEventListener === 'function') {
+      window.addEventListener('blur', release);
+    }
+  }
+
+  /** Resolves once no mouse button is held, or after the longest wait. */
+  whenPointerReleased() {
+    if (!this.pointerDown) return Promise.resolve();
+    return new Promise((resolve) => {
+      let done = false;
+      const resume = () => {
+        if (done) return;
+        done = true;
+        resolve();
+      };
+      this.pointerWaiters.push(resume);
+      setTimeout(resume, POINTER_RELEASE_MAX_WAIT_MS);
     });
   }
 

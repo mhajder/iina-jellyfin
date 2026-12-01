@@ -779,6 +779,28 @@ test('a refresh on the Home tab quietly reloads continue watching and next up', 
   assert.deepEqual(scrolls, []);
 });
 
+test('a quiet refresh renders only once a held mouse button is released', async () => {
+  const { client, document, http } = createClient();
+  showHomeTab(document);
+  const waiting = [];
+  const release = () => waiting.splice(0).forEach((resolve) => resolve());
+  client.whenPointerReleased = () => new Promise((resolve) => waiting.push(resolve));
+  const resume = document.getElementById('continueWatchingList');
+  resume.innerHTML = '<div>old resume row</div>';
+  http.reply = byPath({
+    '/UserItems/Resume': { Items: [{ Id: 'r2', Type: 'Movie', Name: 'New' }] },
+    '/Shows/NextUp': { Items: [] },
+  });
+
+  const refreshed = client.refreshVisibleContent();
+  await flush();
+  assert.equal(resume.innerHTML, '<div>old resume row</div>', 'the row under the pointer stays');
+
+  release();
+  await refreshed;
+  assert.equal(resume.children[0].dataset.itemId, 'r2');
+});
+
 test('a refresh leaves a Home row that is still loading to its own request', async () => {
   const { client, document, http } = createClient();
   showHomeTab(document);
@@ -866,6 +888,64 @@ test('a refresh with a series open but no season chosen reloads nothing', async 
   await client.refreshVisibleContent();
 
   assert.equal(http.requests.length, 0);
+});
+
+test('a quiet episode reload keeps the episode picked while it was loading', async () => {
+  const { client, document, http } = createClient();
+  showHomeTab(document);
+  client.selectedItem = { Id: 's1', Type: 'Series' };
+  document.getElementById('episodeSection').style.display = 'block';
+  document.getElementById('seasonSelect').value = 'x1';
+  const episodes = {
+    Items: [
+      { Id: 'e1', IndexNumber: 1, MediaSources: [{}] },
+      { Id: 'e2', IndexNumber: 2, MediaSources: [{}] },
+    ],
+  };
+  http.reply = () => episodes;
+  await client.loadEpisodes('x1');
+  const list = document.getElementById('episodeList');
+  list.children[0].click();
+  http.reply = null;
+  http.requests.length = 0;
+
+  const refreshed = client.refreshVisibleContent();
+  // The click that focused the window picks another episode.
+  list.children[1].click();
+  http.requests[0].resolve(episodes);
+  await refreshed;
+
+  assert.equal(client.selectedEpisode.Id, 'e2');
+  assert.equal(list.children[1].classList.contains('selected'), true);
+  assert.equal(list.children[0].classList.contains('selected'), false);
+});
+
+test('a quiet reload superseded while a mouse button is held renders nothing', async () => {
+  const { client, document, http } = createClient();
+  showHomeTab(document);
+  const waiting = [];
+  client.whenPointerReleased = () => new Promise((resolve) => waiting.push(resolve));
+  const nextUp = document.getElementById('nextUpList');
+  nextUp.innerHTML = '<div>old next up row</div>';
+  http.reply = byPath({
+    '/UserItems/Resume': { Items: [] },
+    '/Shows/NextUp': { Items: [{ Id: 'stale', Type: 'Episode', Name: 'Stale' }] },
+  });
+
+  const refreshed = client.refreshVisibleContent();
+  await flush();
+  // A normal load (signing in again, a tab click) takes over meanwhile.
+  http.reply = byPath({
+    '/Shows/NextUp': { Items: [{ Id: 'fresh', Type: 'Episode', Name: 'Fresh' }] },
+  });
+  await client.loadNextUp();
+  waiting.splice(0).forEach((resolve) => resolve());
+  await refreshed;
+
+  assert.deepEqual(
+    nextUp.children.map((row) => row.dataset.itemId),
+    ['fresh']
+  );
 });
 
 test('genre options are escaped and shared by the movie and series filters', async () => {
@@ -1263,6 +1343,94 @@ test('a series with no next episode, or a failed Next Up request, waits for a se
   }
 });
 
+test('seasons are listed before Next Up answers, and a season picked meanwhile is kept', async () => {
+  const { client, document, http } = createClient();
+  client.selectedItem = { Id: 's1', Type: 'Series' };
+  const opened = client.showEpisodeSelection({ Id: 's1' });
+  const pending = (path) => http.requests.find((request) => request.path === path);
+
+  pending('/Shows/s1/Seasons').resolve({
+    Items: [
+      { Id: 'x1', IndexNumber: 1 },
+      { Id: 'x2', IndexNumber: 2 },
+    ],
+  });
+  await flush();
+  const select = document.getElementById('seasonSelect');
+  assert.deepEqual(
+    select.children.map((option) => option.value),
+    ['x1', 'x2'],
+    'the seasons do not wait for Next Up'
+  );
+
+  select.value = 'x1';
+  pending('/Shows/NextUp').resolve({ Items: [{ Id: 'e9', SeasonId: 'x2' }] });
+  await opened;
+
+  assert.equal(select.value, 'x1');
+  assert.equal(
+    http.requests.some((request) => request.path.endsWith('/Episodes')),
+    false
+  );
+});
+
+test('going back before the seasons and Next Up answer loads and selects nothing', async () => {
+  const { client, document, http } = createClient();
+  client.selectedItem = { Id: 's1', Type: 'Series' };
+  const opened = client.showEpisodeSelection({ Id: 's1' });
+  const pending = (path) => http.requests.find((request) => request.path === path);
+
+  // Back, while both requests are still out.
+  client.hideEpisodeSelection();
+  pending('/Shows/s1/Seasons').resolve({ Items: [{ Id: 'x1', IndexNumber: 1 }] });
+  pending('/Shows/NextUp').resolve({ Items: [{ Id: 'e1', SeasonId: 'x1' }] });
+  await opened;
+
+  assert.equal(
+    document.getElementById('seasonSelect').children.length,
+    0,
+    'the hidden picker gets no seasons'
+  );
+
+  assert.equal(
+    http.requests.some((request) => request.path.endsWith('/Episodes')),
+    false
+  );
+  assert.equal(client.selectedEpisode, null);
+  assert.equal(document.getElementById('episodeSection').style.display, 'none');
+});
+
+test('the next episode is scrolled into view when the series opens, not on a quiet reload', async () => {
+  const { client, document, http } = createClient();
+  const scrolled = [];
+  const createElement = document.createElement;
+  document.createElement = (tag) => {
+    const el = createElement(tag);
+    el.scrollIntoView = (options) => scrolled.push([el.dataset.episodeId, plain(options)]);
+    return el;
+  };
+  showHomeTab(document);
+  http.reply = byPath({
+    '/Shows/s1/Seasons': { Items: [{ Id: 'x1', IndexNumber: 1 }] },
+    '/Shows/NextUp': { Items: [{ Id: 'e2', SeasonId: 'x1' }] },
+    '/Shows/s1/Episodes': {
+      Items: [
+        { Id: 'e1', IndexNumber: 1, MediaSources: [{}] },
+        { Id: 'e2', IndexNumber: 2, MediaSources: [{}] },
+      ],
+    },
+  });
+
+  client.selectMediaItem({ Id: 's1', Type: 'Series', Name: 'Show' });
+  await flush();
+  await flush();
+  assert.deepEqual(scrolled, [['e2', { block: 'nearest' }]]);
+
+  await client.refreshVisibleContent();
+  assert.equal(scrolled.length, 1, 'a quiet reload leaves the scroll position alone');
+  assert.equal(client.selectedEpisode.Id, 'e2');
+});
+
 test('an unavailable next episode opens its season without selecting it', async () => {
   const { client, document, http } = createClient();
   http.reply = byPath({
@@ -1379,6 +1547,43 @@ test('without a selected episode the episode buttons do nothing', () => {
   client.openSelectedEpisodeInJellyfin();
 
   assert.equal(posted.length, 0);
+});
+
+test('choosing another season, or one without episodes, leaves no episode to play', async () => {
+  const { client, document, http } = createClient();
+  client.selectedItem = { Id: 's1', Type: 'Series' };
+  http.reply = () => ({ Items: [{ Id: 'e1', IndexNumber: 1, MediaSources: [{}] }] });
+  await client.loadEpisodes('x1');
+  document.getElementById('episodeList').children[0].click();
+  assert.equal(document.getElementById('playEpisodeBtn').disabled, false);
+
+  await client.loadEpisodes('x2');
+  assert.equal(client.selectedEpisode, null, 'the other season shows no selected row');
+  assert.equal(document.getElementById('playEpisodeBtn').disabled, true);
+
+  document.getElementById('episodeList').children[0].click();
+  http.reply = () => ({ Items: [] });
+  await client.loadEpisodes('x3');
+  assert.match(document.getElementById('episodeList').innerHTML, /No episodes found/);
+  assert.equal(client.selectedEpisode, null);
+  assert.equal(document.getElementById('openEpisodeInJellyfinBtn').disabled, true);
+});
+
+test('a quiet reload that comes back empty clears the selected episode', async () => {
+  const { client, document, http } = createClient();
+  client.selectedItem = { Id: 's1', Type: 'Series' };
+  document.getElementById('episodeSection').style.display = 'block';
+  document.getElementById('seasonSelect').value = 'x1';
+  http.reply = () => ({ Items: [{ Id: 'e1', IndexNumber: 1, MediaSources: [{}] }] });
+  await client.loadEpisodes('x1');
+  document.getElementById('episodeList').children[0].click();
+
+  http.reply = () => ({ Items: [] });
+  await client.refreshVisibleContent();
+
+  assert.match(document.getElementById('episodeList').innerHTML, /No episodes found/);
+  assert.equal(client.selectedEpisode, null);
+  assert.equal(document.getElementById('playEpisodeBtn').disabled, true);
 });
 
 test('episodes are not requested until a season is chosen, and failures are shown', async () => {
