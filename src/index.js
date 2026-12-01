@@ -17,6 +17,7 @@ const {
   createVersionSwitchState,
 } = require('./lib/media-versions.js');
 const { resolveLocale, createTranslator, pickStrings } = require('./lib/i18n.js');
+const { createUserDataApi } = require('./lib/user-data.js');
 
 // One file per language, kept in step by tests/i18n.test.js.
 const LOCALES = {
@@ -155,6 +156,8 @@ function sharedPerFile(kind, fetcher) {
   };
 }
 
+const userDataApi = createUserDataApi({ http, buildJellyfinHeaders, log: debugLog });
+
 const fetchPlaybackInfo = sharedPerFile('playback-info', fetchPlaybackInfoUncached);
 const fetchItemMetadata = sharedPerFile('metadata', fetchItemMetadataUncached);
 // Shared by the chapter marks set before the file loads and the skip button
@@ -213,6 +216,13 @@ const {
   secondsToTicks,
   ticksToSeconds,
   t,
+  // The menu's Watched checkmark follows the 95% mark, and so do the
+  // browser's cards, also when the mark lands after the next file loaded.
+  onMarkedWatched: (itemId, target) => {
+    if (!applyUserData(itemId, { played: true }) && target) {
+      notifyUserDataChanged(target, itemId, { played: true });
+    }
+  },
   log: debugLog,
 });
 
@@ -337,6 +347,39 @@ function segmentItemIds(jellyfinInfo) {
 }
 
 /**
+ * The credentials playback reporting (progress, resume, watched) and the
+ * Watched and Favorite toggles use. By default it's the api_key embedded in
+ * the playing URL, so it records into whoever owns that key. When
+ * "use_connected_account" is on and a server is logged in via the Jellyfin
+ * browser sidebar, report to that account instead — the item id still comes
+ * from the URL, only the server + token change. This lets several people open
+ * the SAME shared link (e.g. over Syncplay) while each records progress into
+ * their own account.
+ */
+function reportingTarget(jellyfinInfo) {
+  const target = { serverBase: jellyfinInfo.serverBase, apiKey: jellyfinInfo.apiKey };
+  if (!preferences.get('use_connected_account')) return target;
+
+  const session = getStoredJellyfinSession();
+  if (!session || !session.accessToken) {
+    debugLog('Connected-account mode ON but no logged-in server; falling back to URL api_key');
+    return target;
+  }
+  // Only the credentials may change, never the item id — reporting a URL's
+  // item to a different server would 404 on every request.
+  if (!isSameJellyfinServer(session.serverUrl, jellyfinInfo.serverBase)) {
+    debugLog(
+      `Connected-account mode ON but the logged-in server (${session.serverUrl}) is not the one in the URL (${jellyfinInfo.serverBase}); using URL api_key`
+    );
+    return target;
+  }
+  debugLog(
+    `Connected-account mode: reporting as ${session.username || session.serverName} @ ${session.serverUrl} (ignoring URL api_key)`
+  );
+  return { serverBase: session.serverUrl, apiKey: session.accessToken };
+}
+
+/**
  * Handle file loaded event
  */
 function onFileLoaded(fileUrl) {
@@ -353,37 +396,14 @@ function onFileLoaded(fileUrl) {
 
   const jellyfinInfo = updateFromFileUrl(fileUrl);
   const switchPosition = versionSwitch.finish(jellyfinInfo);
+  // The previous file's Watched and Favorite must not be offered for this one.
+  forgetPlayingUserData();
   updateVersionMenu(jellyfinInfo, fileUrl);
   if (jellyfinInfo) {
-    // Decide which credentials playback reporting (progress/resume/watched)
-    // should use. By default it's the api_key embedded in the playing URL, so
-    // it records into whoever owns that key. When "use_connected_account" is on
-    // and a server is logged in via the Jellyfin browser sidebar, report to
-    // that account instead — the item id still comes from the URL, only the
-    // server + token change. This lets several people open the SAME shared link
-    // (e.g. over Syncplay) while each records progress into their own account.
-    let reportServerBase = jellyfinInfo.serverBase;
-    let reportApiKey = jellyfinInfo.apiKey;
-    if (preferences.get('use_connected_account')) {
-      const session = getStoredJellyfinSession();
-      if (session && session.accessToken) {
-        // Only the credentials may change, never the item id — reporting a
-        // URL's item to a different server would 404 on every request.
-        if (isSameJellyfinServer(session.serverUrl, jellyfinInfo.serverBase)) {
-          reportServerBase = session.serverUrl;
-          reportApiKey = session.accessToken;
-          debugLog(
-            `Connected-account mode: reporting as ${session.username || session.serverName} @ ${reportServerBase} (ignoring URL api_key)`
-          );
-        } else {
-          debugLog(
-            `Connected-account mode ON but the logged-in server (${session.serverUrl}) is not the one in the URL (${jellyfinInfo.serverBase}); using URL api_key`
-          );
-        }
-      } else {
-        debugLog('Connected-account mode ON but no logged-in server; falling back to URL api_key');
-      }
-    }
+    const target = reportingTarget(jellyfinInfo);
+    const reportServerBase = target.serverBase;
+    const reportApiKey = target.apiKey;
+    loadPlayingUserData(jellyfinInfo, target);
     // Independent of where progress is reported: the two preferences are
     // separate settings. A server already signed in keeps its account entry.
     if (preferences.get('auto_login_enabled')) {
@@ -516,6 +536,33 @@ function registerBrowserHandlers(view) {
       } else {
         debugLog(`No stored server for ${data.serverUrl} to remove`);
       }
+    }
+  });
+
+  // Watched or Favorite changed in the browser: the menu follows when it is
+  // the playing item in the same account. The browser's account can differ
+  // from the one playback is reported to even on the same server (the URL's
+  // api_key), so the token has to match too.
+  view.onMessage('user-data-changed', (data) => {
+    if (!data || !data.itemId) return;
+    const changes = {};
+    for (const kind of ['played', 'favorite']) {
+      if (typeof data[kind] === 'boolean') changes[kind] = data[kind];
+    }
+    const current = playingUserData;
+    const playingAccount =
+      current &&
+      data.serverUrl &&
+      isSameJellyfinServer(data.serverUrl, current.target.serverBase) &&
+      data.accessToken === current.target.apiKey;
+    // Anything the menu does not take (another item, or another account) is
+    // still passed on, so the other browser view's cards follow too.
+    if (!playingAccount || !applyUserData(data.itemId, changes)) {
+      notifyUserDataChanged(
+        { serverBase: data.serverUrl, apiKey: data.accessToken },
+        data.itemId,
+        changes
+      );
     }
   });
 
@@ -676,9 +723,18 @@ function openJellyfinStandaloneWindow(sessionData) {
 // preference changes, so a menu in another language is rebuilt on the next
 // file load.
 let menuLocale = null;
+// The playing item's versions, listed when there is more than one.
+let menuVersions = [];
+// Whether the menu offers Watched and Favorite, which only a Jellyfin file has.
+let menuHasUserData = false;
+// The playing Jellyfin item's Watched and Favorite state, in the account
+// playback is reported to: { itemId, target, played, favorite }, or null
+// until the server has answered (and for any other file).
+let playingUserData = null;
 
-function buildMenu(versions, { update = false } = {}) {
+function buildMenu({ update = false } = {}) {
   menuLocale = getTranslator().locale;
+  menuHasUserData = Boolean(playingUserData);
   menu.removeAllItems();
 
   // A retry from the menu must ask the server again, not reuse the response
@@ -713,10 +769,24 @@ function buildMenu(versions, { update = false } = {}) {
     menu.item(t('menu.skipSegment'), () => mediaSegments.skip(), { keyBinding: 'Meta+Shift+k' })
   );
 
+  // Checked when set, in the account playback is reported to.
+  if (playingUserData) {
+    menu.addItem(
+      menu.item(t('menu.watched'), () => toggleUserData('played'), {
+        selected: playingUserData.played,
+      })
+    );
+    menu.addItem(
+      menu.item(t('menu.favorite'), () => toggleUserData('favorite'), {
+        selected: playingUserData.favorite,
+      })
+    );
+  }
+
   // Only items with more than one version get the submenu.
-  if (versions.length > 1) {
+  if (menuVersions.length > 1) {
     const versionMenu = menu.item(t('menu.version'));
-    for (const version of versions) {
+    for (const version of menuVersions) {
       versionMenu.addSubMenuItem(
         menu.item(version.label, () => switchVersion(version), { selected: version.current })
       );
@@ -727,7 +797,7 @@ function buildMenu(versions, { update = false } = {}) {
   if (update) menu.forceUpdate();
 }
 
-buildMenu([]);
+buildMenu();
 
 // The Jellyfin file playing and its versions, as listed in the menu.
 let versionMenuFile = null;
@@ -740,9 +810,14 @@ const versionSwitch = createVersionSwitchState();
  */
 async function updateVersionMenu(jellyfinInfo, fileUrl) {
   const request = ++versionMenuRequest;
-  if (versionMenuFile || menuLocale !== getTranslator().locale) {
+  if (
+    versionMenuFile ||
+    menuHasUserData !== Boolean(playingUserData) ||
+    menuLocale !== getTranslator().locale
+  ) {
     versionMenuFile = null;
-    buildMenu([], { update: true });
+    menuVersions = [];
+    buildMenu({ update: true });
   }
   if (!jellyfinInfo) return;
 
@@ -757,9 +832,133 @@ async function updateVersionMenu(jellyfinInfo, fileUrl) {
     const playing = versions.find((version) => version.current);
     versionMenuFile = { itemId, url: fileUrl, mediaSourceId: playing.id };
     debugLog(`${versions.length} versions of ${itemId}, playing ${playing.label}`);
-    buildMenu(versions, { update: true });
+    menuVersions = versions;
+    buildMenu({ update: true });
   } catch (error) {
     debugLog(`Could not list the versions of this item: ${error.message}`);
+  }
+}
+
+// Bumped on every file load, so a slow answer for an earlier file is dropped.
+let userDataRequest = 0;
+
+function forgetPlayingUserData() {
+  userDataRequest++;
+  playingUserData = null;
+}
+
+/**
+ * Read the playing item's Watched and Favorite state from the account
+ * playback is reported to, and offer both in the menu. Without user data (an
+ * API key that belongs to no user) the menu does without them.
+ */
+async function loadPlayingUserData(jellyfinInfo, target) {
+  const request = ++userDataRequest;
+  const { itemId } = jellyfinInfo;
+  // The URL's own credentials share the title's request; another account's
+  // user data needs its own.
+  const sameAccount =
+    target.serverBase === jellyfinInfo.serverBase && target.apiKey === jellyfinInfo.apiKey;
+  const fetchMetadata = sameAccount ? fetchItemMetadata : fetchItemMetadataUncached;
+  try {
+    const metadata = await fetchMetadata(target.serverBase, itemId, target.apiKey);
+    if (request !== userDataRequest) return;
+    const userData = metadata && metadata.UserData;
+    if (!userData) {
+      debugLog(`No user data for ${itemId}, leaving Watched and Favorite out of the menu`);
+      return;
+    }
+    playingUserData = {
+      itemId,
+      target,
+      played: Boolean(userData.Played),
+      favorite: Boolean(userData.IsFavorite),
+    };
+    buildMenu({ update: true });
+  } catch (error) {
+    debugLog(`Could not read the user data of ${itemId}: ${error.message}`);
+  }
+}
+
+/**
+ * Take a change to an item's Watched or Favorite state into the menu, when it
+ * is the playing item. Returns whether anything changed.
+ */
+function applyUserData(itemId, changes) {
+  const current = playingUserData;
+  if (!current || normalizeItemId(current.itemId) !== normalizeItemId(itemId)) return false;
+  const next = { ...current };
+  for (const kind of ['played', 'favorite']) {
+    if (typeof changes[kind] === 'boolean') next[kind] = changes[kind];
+  }
+  // Only what changed goes to the browser: the other flag here was read when
+  // the file loaded, and its cards may know a newer one.
+  const changed = {};
+  for (const kind of ['played', 'favorite']) {
+    if (next[kind] !== current[kind]) changed[kind] = next[kind];
+  }
+  if (Object.keys(changed).length === 0) return false;
+  playingUserData = next;
+  buildMenu({ update: true });
+  notifyUserDataChanged(current.target, current.itemId, changed);
+  return true;
+}
+
+/**
+ * Tell the browser views about a Watched or Favorite change, so its cards of
+ * the item follow when it is signed in to the same account (it compares the
+ * token). Only a token the browser already holds (a stored server's) is sent:
+ * the URL's api_key must not reach the views when auto-login is off.
+ */
+function notifyUserDataChanged(target, itemId, changes) {
+  const known = loadStoredServers().some(
+    (server) =>
+      server.accessToken === target.apiKey &&
+      isSameJellyfinServer(server.serverUrl, target.serverBase)
+  );
+  if (!known) return;
+  notifyViews('user-data-changed', {
+    itemId,
+    serverUrl: target.serverBase,
+    accessToken: target.apiKey,
+    ...changes,
+  });
+}
+
+// What the OSD says after a toggle, set and cleared.
+const USER_DATA_MESSAGES = {
+  played: ['osd.markedWatched', 'osd.markedUnwatched'],
+  favorite: ['osd.addedFavorite', 'osd.removedFavorite'],
+};
+
+// The toggles with a request on the way, per item. A second click before the
+// answer would send the same value again instead of flipping it back; the
+// next file's toggles are not held up by a request for the previous one.
+const togglingUserData = new Set();
+
+/** Flip the playing item's Watched ('played') or Favorite ('favorite') state. */
+async function toggleUserData(kind) {
+  const current = playingUserData;
+  if (!current) return;
+  const toggling = `${normalizeItemId(current.itemId)}|${kind}`;
+  if (togglingUserData.has(toggling)) return;
+  togglingUserData.add(toggling);
+  const request = userDataRequest;
+  const { serverBase, apiKey } = current.target;
+  const setFlag = kind === 'played' ? userDataApi.setPlayed : userDataApi.setFavorite;
+  try {
+    const value = await setFlag(serverBase, current.itemId, apiKey, !current[kind]);
+    // Another file plays now: the browser's cards still have to follow.
+    if (!applyUserData(current.itemId, { [kind]: value })) {
+      notifyUserDataChanged(current.target, current.itemId, { [kind]: value });
+    }
+    // Another file has loaded since: its OSD is not the place for this.
+    if (request === userDataRequest) core.osd(t(USER_DATA_MESSAGES[kind][value ? 0 : 1]));
+  } catch (error) {
+    debugLog(`Could not change ${kind} of ${current.itemId}: ${error.message}`);
+    if (request === userDataRequest) core.osd(t('osd.userDataFailed'));
+  } finally {
+    togglingUserData.delete(toggling);
   }
 }
 

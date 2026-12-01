@@ -25,6 +25,8 @@
     'By default each video opens in a new IINA window so you can keep browsing. Turn off <strong>Open media in a new IINA window</strong> to play in the current one.',
   'help.browse.3':
     'You can add several servers and switch between them in the browser. Logging out removes that server; you will need its URL and credentials to add it again.',
+  'help.browse.userData':
+    'The ✓ and ♥ buttons on a movie or episode mark it watched or unwatched and add it to or remove it from your favorites. Series, albums, artists and songs have ♥ only.',
   'help.playing.title': 'While a Jellyfin video plays',
   'help.playing.1': "Each of these can be turned off in the plugin's settings:",
   'help.playing.2':
@@ -46,6 +48,8 @@
   'help.menu.4': '<strong>Show Jellyfin Browser</strong> (<kbd>⌘⇧J</kbd>): open the browser.',
   'help.menu.5':
     '<strong>Skip Intro/Credits</strong> (<kbd>⌘⇧K</kbd>): jump past the intro, recap, credits, preview or commercial playing now, also during an automatic-skip countdown.',
+  'help.menu.userData':
+    '<strong>Watched</strong> and <strong>Favorite</strong>: checked when the playing item is watched or a favorite in Jellyfin. Click to change it, in the same account playback progress goes to.',
   'help.menu.6':
     '<strong>Jellyfin Version</strong>: only for items with several versions in Jellyfin (for example 4K and 1080p). Switches version and keeps your position.',
   'help.links.title': 'Opening Jellyfin links directly',

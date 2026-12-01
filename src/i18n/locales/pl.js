@@ -7,6 +7,8 @@
   'menu.setTitle': 'Ustaw tytuł z Jellyfin',
   'menu.showBrowser': 'Pokaż przeglądarkę Jellyfin',
   'menu.skipSegment': 'Pomiń czołówkę/napisy końcowe',
+  'menu.watched': 'Obejrzane',
+  'menu.favorite': 'Ulubione',
   'menu.version': 'Wersja w Jellyfin',
 
   'window.browserTitle': 'Przeglądarka Jellyfin',
@@ -37,6 +39,10 @@
   'osd.upNext': 'Następnie: {title}',
   'osd.resumingAt': 'Wznawianie od {time}',
   'osd.markedWatched': 'Oznaczono jako obejrzane w Jellyfin',
+  'osd.markedUnwatched': 'Oznaczono jako nieobejrzane w Jellyfin',
+  'osd.addedFavorite': 'Dodano do ulubionych w Jellyfin',
+  'osd.removedFavorite': 'Usunięto z ulubionych w Jellyfin',
+  'osd.userDataFailed': 'Nie udało się zaktualizować Jellyfin',
   'osd.stillResuming': 'Trwa wznawianie, spróbuj za chwilę',
 
   'segments.intro.label': 'Pomiń czołówkę',
@@ -133,6 +139,7 @@
     'Nie znaleziono punktu końcowego uwierzytelniania – sprawdź adres URL serwera',
   'sidebar.error.loginFailed': 'Logowanie nie powiodło się',
   'sidebar.error.connectionFailed': 'Błąd połączenia. Sprawdź adres URL serwera.',
+  'sidebar.error.userDataFailed': 'Nie udało się zaktualizować Jellyfin – spróbuj ponownie',
 
   'sidebar.tab.home': 'Strona główna',
   'sidebar.tab.movies': 'Filmy',
@@ -244,6 +251,10 @@
   'sidebar.action.viewTracks': 'Pokaż utwory',
   'sidebar.action.viewAlbums': 'Pokaż albumy',
   'sidebar.action.openInJellyfin': 'Otwórz w Jellyfin',
+  'sidebar.action.markWatched': 'Oznacz jako obejrzane',
+  'sidebar.action.markUnwatched': 'Oznacz jako nieobejrzane',
+  'sidebar.action.addFavorite': 'Dodaj do ulubionych',
+  'sidebar.action.removeFavorite': 'Usuń z ulubionych',
 
   'prefs.pageTitle': 'Ustawienia wtyczki Jellyfin',
 

@@ -128,6 +128,7 @@ Once you have servers saved:
 2. Click any media item to play it in IINA
 3. Use the player controls or keyboard shortcuts to control playback
 4. Your progress will automatically sync back to Jellyfin
+5. Use the ✓ and ♥ buttons on a card to mark a movie or episode watched or unwatched and to add it to or remove it from your favorites (series, albums, artists and songs have ♥ only)
 
 ##### Music Library
 
@@ -230,6 +231,7 @@ The plugin adds these menu items to IINA:
 - **Show Jellyfin Browser** (`Cmd+Shift+J`): Open the media browser sidebar
 - **Download Jellyfin Subtitles**: Manually download subtitles for current media
 - **Set Jellyfin Title**: Manually set video title from Jellyfin metadata
+- **Watched** and **Favorite**: Checked when the playing item is watched or a favorite in Jellyfin; click to change it (in the same account playback progress is reported to)
 - **Jellyfin Version**: Shown when the playing item has more than one version; lists each one (name, video format and bitrate) and reopens the item in the chosen version at the current position
 
 ## 🔨 Development

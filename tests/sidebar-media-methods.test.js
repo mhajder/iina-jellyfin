@@ -38,6 +38,15 @@ class FakeElement {
     };
     this.html = '';
     this.queried = new Map();
+    this.attributes = {};
+  }
+
+  setAttribute(name, value) {
+    this.attributes[name] = String(value);
+  }
+
+  getAttribute(name) {
+    return name in this.attributes ? this.attributes[name] : null;
   }
 
   get className() {
@@ -96,6 +105,11 @@ class FakeElement {
         for (const [, key, value] of attrs.matchAll(/data-([\w-]+)="([^"]*)"/g)) {
           el.dataset[camel(key)] = value;
         }
+        for (const [, key, value] of attrs.matchAll(/(aria-[\w-]+)="([^"]*)"/g)) {
+          el.setAttribute(key, value);
+        }
+        const title = /title="([^"]*)"/.exec(attrs);
+        if (title) el.title = title[1];
         found.push(el);
       }
       this.queried.set(selector, found);
@@ -105,8 +119,17 @@ class FakeElement {
 }
 
 function matches(el, selector) {
-  const attr = /^\[data-([\w-]+)="([^"]*)"\]$/.exec(selector);
-  if (attr) return el.dataset[camel(attr[1])] === attr[2];
+  // An attribute, maybe after classes: `[data-x="y"]` or `.a[data-x="y"]`.
+  const attr = /^((?:\.[\w-]+)*)\[data-([\w-]+)="([^"]*)"\]$/.exec(selector);
+  if (attr) {
+    return (
+      el.dataset[camel(attr[2])] === attr[3] &&
+      attr[1]
+        .split('.')
+        .filter(Boolean)
+        .every((cls) => el.classList.contains(cls))
+    );
+  }
   return selector
     .split('.')
     .filter(Boolean)
@@ -976,7 +999,7 @@ test('an item id is URL-encoded in its Jellyfin link and escaped in the selectio
   client.selectMediaItem(item);
 
   assert.equal(posted[0].data.url, `${SERVER}/web/index.html#!/details?id=a%22b%5Cc%26d`);
-  assert.ok(selectors.includes('[data-item-id="a\\"b\\\\c&d"]'), selectors.join(' | '));
+  assert.ok(selectors.includes('.media-item[data-item-id="a\\"b\\\\c&d"]'), selectors.join(' | '));
 });
 
 test('opening in Jellyfin needs a server and an item', () => {
@@ -1546,4 +1569,280 @@ test('movies are not asked for an episode count', async () => {
   await client.loadMovies();
 
   assert.doesNotMatch(http.requests[0].params.get('Fields'), /RecursiveItemCount/);
+});
+
+// --- Watched and Favorite ---------------------------------------------------
+
+const toggles = (el) => el.querySelectorAll('.media-toggle-btn');
+const toggleOf = (el, kind) => toggles(el).find((b) => b.dataset.toggle === kind);
+
+// A client whose POST and DELETE answer with `answer(method, url)`.
+function createWriteClient(answer = () => ({ status: 204 })) {
+  const env = createClient();
+  env.writes = [];
+  const write = (method) => async (url, options) => {
+    env.writes.push({ method, url, auth: options.headers.Authorization });
+    return answer(method, url);
+  };
+  env.http.post = write('POST');
+  env.http.delete = write('DELETE');
+  return env;
+}
+
+test('movie and episode cards get Watched and Favorite toggles, pressed as on the server', () => {
+  const { client } = createClient();
+
+  const movie = client.createMediaItemElement({
+    Id: 'm1',
+    Type: 'Movie',
+    Name: 'Heat',
+    UserData: { Played: true, IsFavorite: false },
+  });
+
+  assert.equal(toggleOf(movie, 'played').getAttribute('aria-pressed'), 'true');
+  assert.equal(toggleOf(movie, 'played').title, 'Mark as unwatched');
+  assert.equal(toggleOf(movie, 'favorite').getAttribute('aria-pressed'), 'false');
+  assert.equal(toggleOf(movie, 'favorite').title, 'Add to favorites');
+});
+
+test('series and music get only Favorite, and items without user data get no toggles', () => {
+  const { client } = createClient();
+  const userData = { Played: false, IsFavorite: true };
+
+  const seriesCard = client.createMediaItemElement({
+    Id: 's1',
+    Type: 'Series',
+    UserData: userData,
+  });
+  const album = client.createMusicItemElement(
+    { Id: 'a1', Type: 'MusicAlbum', UserData: userData },
+    'album'
+  );
+  const bare = client.createMediaItemElement({ Id: 'm2', Type: 'Movie', Name: 'Ronin' });
+
+  assert.deepEqual(
+    toggles(seriesCard).map((b) => b.dataset.toggle),
+    ['favorite']
+  );
+  assert.deepEqual(
+    toggles(album).map((b) => b.dataset.toggle),
+    ['favorite']
+  );
+  assert.equal(toggleOf(album, 'favorite').getAttribute('aria-pressed'), 'true');
+  assert.deepEqual(toggles(bare), []);
+});
+
+test('Watched clears on the server, shows the answer and tells the plugin', async () => {
+  const { client, writes, posted } = createWriteClient(() => ({
+    status: 200,
+    data: { Played: false, IsFavorite: false },
+  }));
+  const item = {
+    Id: 'm1',
+    Type: 'Movie',
+    Name: 'Heat',
+    UserData: { Played: true, IsFavorite: false },
+  };
+  const card = client.createMediaItemElement(item);
+  const watched = toggleOf(card, 'played');
+
+  const event = watched.click();
+  await flush();
+
+  assert.equal(event.stopped, true, 'the card itself must not play');
+  assert.deepEqual(writes, [
+    {
+      method: 'DELETE',
+      url: `${SERVER}/UserPlayedItems/m1?userId=user-1`,
+      auth: `MediaBrowser Token="${TOKEN}"`,
+    },
+  ]);
+  assert.equal(watched.getAttribute('aria-pressed'), 'false');
+  assert.equal(watched.title, 'Mark as watched');
+  assert.equal(item.UserData.Played, false);
+  assert.deepEqual(posted, [
+    {
+      name: 'user-data-changed',
+      data: { itemId: 'm1', serverUrl: SERVER, accessToken: TOKEN, played: false },
+    },
+  ]);
+});
+
+test('Favorite adds the item, and a second click removes it again', async () => {
+  const { client, writes } = createWriteClient();
+  const card = client.createMediaItemElement({
+    Id: 'm1',
+    Type: 'Movie',
+    UserData: { Played: false, IsFavorite: false },
+  });
+  const favorite = toggleOf(card, 'favorite');
+
+  favorite.click();
+  await flush();
+  favorite.click();
+  await flush();
+
+  assert.deepEqual(
+    writes.map(({ method, url }) => `${method} ${url}`),
+    [
+      `POST ${SERVER}/UserFavoriteItems/m1?userId=user-1`,
+      `DELETE ${SERVER}/UserFavoriteItems/m1?userId=user-1`,
+    ]
+  );
+  assert.equal(favorite.getAttribute('aria-pressed'), 'false');
+});
+
+test('a failed toggle keeps its state and says why in its tooltip', async () => {
+  const { client, posted } = createWriteClient(() => ({ status: 500 }));
+  const item = { Id: 'm1', Type: 'Movie', UserData: { Played: false, IsFavorite: false } };
+  const favorite = toggleOf(client.createMediaItemElement(item), 'favorite');
+
+  favorite.click();
+  await flush();
+
+  assert.equal(favorite.getAttribute('aria-pressed'), 'false');
+  assert.equal(favorite.title, 'Could not update Jellyfin - try again');
+  assert.equal(favorite.disabled, false);
+  assert.equal(item.UserData.IsFavorite, false);
+  assert.deepEqual(posted, []);
+});
+
+test('a change on one card shows on every card of the same item', async () => {
+  const { client, document, writes } = createWriteClient();
+  const movie = () => ({ Id: 'm1', Type: 'Movie', UserData: { Played: false, IsFavorite: false } });
+  const resume = document
+    .getElementById('continueWatchingList')
+    .appendChild(client.createMediaItemElement(movie()));
+  const latest = document
+    .getElementById('recentList')
+    .appendChild(client.createMediaItemElement(movie()));
+
+  toggleOf(resume, 'favorite').click();
+  await flush();
+  assert.equal(toggleOf(latest, 'favorite').getAttribute('aria-pressed'), 'true');
+  assert.equal(toggleOf(latest, 'favorite').title, 'Remove from favorites');
+
+  // The other card now removes the favorite instead of adding it again.
+  toggleOf(latest, 'favorite').click();
+  await flush();
+  assert.deepEqual(
+    writes.map(({ method }) => method),
+    ['POST', 'DELETE']
+  );
+  assert.equal(toggleOf(resume, 'favorite').getAttribute('aria-pressed'), 'false');
+});
+
+test('a change in the plugin updates the cards when signed in to the same account', () => {
+  const { client, document } = createClient();
+  const card = document.getElementById('recentList').appendChild(
+    client.createMediaItemElement({
+      Id: '0123456789abcdef0123456789abcdef',
+      Type: 'Episode',
+      UserData: { Played: false, IsFavorite: false },
+    })
+  );
+  const change = { serverUrl: `${SERVER}/`, played: true, favorite: true };
+
+  client.handleUserDataChanged({ ...change, itemId: 'other', accessToken: TOKEN });
+  client.handleUserDataChanged({
+    ...change,
+    itemId: card.dataset.itemId,
+    accessToken: 'someone-else',
+  });
+  client.handleUserDataChanged({
+    ...change,
+    itemId: card.dataset.itemId,
+    accessToken: TOKEN,
+    serverUrl: 'https://other.example.com',
+  });
+  assert.equal(toggleOf(card, 'played').getAttribute('aria-pressed'), 'false');
+
+  // An id from a URL, with dashes and in upper case, still finds the card.
+  client.handleUserDataChanged({
+    ...change,
+    itemId: '01234567-89AB-CDEF-0123-456789ABCDEF',
+    accessToken: TOKEN,
+  });
+  assert.equal(toggleOf(card, 'played').getAttribute('aria-pressed'), 'true');
+  assert.equal(toggleOf(card, 'favorite').getAttribute('aria-pressed'), 'true');
+});
+
+test("a season's episodes get Watched and Favorite, pressed as on the server", async () => {
+  const { client, document, http } = createClient();
+  client.selectedItem = { Id: 's1', Type: 'Series' };
+  http.reply = () => ({
+    Items: [
+      {
+        Id: 'e1',
+        IndexNumber: 1,
+        MediaSources: [{}],
+        UserData: { Played: true, IsFavorite: false },
+      },
+      { Id: 'e2', IndexNumber: 2, LocationType: 'Virtual', UserData: { Played: false } },
+      { Id: 'e3', IndexNumber: 3, MediaSources: [{}] },
+    ],
+  });
+
+  await client.loadEpisodes('season-1');
+
+  const [pilot, virtual, bare] = document.getElementById('episodeList').children;
+  assert.equal(pilot.dataset.itemId, 'e1');
+  assert.equal(toggleOf(pilot, 'played').getAttribute('aria-pressed'), 'true');
+  assert.equal(toggleOf(pilot, 'favorite').getAttribute('aria-pressed'), 'false');
+  // A virtual episode can be marked too, as in Jellyfin itself.
+  assert.deepEqual(
+    toggles(virtual).map((b) => b.dataset.toggle),
+    ['played', 'favorite']
+  );
+  assert.deepEqual(toggles(bare), []);
+});
+
+test('marking an episode in the season list updates its card on Home too', async () => {
+  const { client, document, http, writes } = createWriteClient();
+  const userData = { Played: false, IsFavorite: false };
+  const card = document
+    .getElementById('nextUpList')
+    .appendChild(
+      client.createMediaItemElement({ Id: 'e1', Type: 'Episode', UserData: { ...userData } })
+    );
+  client.selectedItem = { Id: 's1', Type: 'Series' };
+  http.reply = () => ({
+    Items: [{ Id: 'e1', IndexNumber: 1, MediaSources: [{}], UserData: userData }],
+  });
+  await client.loadEpisodes('season-1');
+  const [row] = document.getElementById('episodeList').children;
+
+  const event = toggleOf(row, 'played').click();
+  await flush();
+
+  assert.equal(event.stopped, true, 'the row must not be selected');
+  assert.equal(client.selectedEpisode, undefined);
+  assert.deepEqual(
+    writes.map(({ method, url }) => `${method} ${url}`),
+    [`POST ${SERVER}/UserPlayedItems/e1?userId=user-1`]
+  );
+  assert.equal(toggleOf(card, 'played').getAttribute('aria-pressed'), 'true');
+});
+
+test('a failed toggle flashes red, then shows its unchanged state again', async () => {
+  const { client, timers } = createWriteClient(() => ({ status: 500 }));
+  const card = client.createMediaItemElement({
+    Id: 'm1',
+    Type: 'Movie',
+    UserData: { Played: false, IsFavorite: true },
+  });
+  const favorite = toggleOf(card, 'favorite');
+
+  favorite.click();
+  await flush();
+
+  assert.equal(favorite.classList.contains('failed'), true);
+  assert.equal(favorite.title, 'Could not update Jellyfin - try again');
+  const [flash] = timers;
+  assert.equal(flash.ms, 2000);
+
+  flash.fn();
+  assert.equal(favorite.classList.contains('failed'), false);
+  assert.equal(favorite.getAttribute('aria-pressed'), 'true');
+  assert.equal(favorite.title, 'Remove from favorites');
 });

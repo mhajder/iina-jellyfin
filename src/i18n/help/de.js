@@ -23,6 +23,8 @@
     'Standardmäßig öffnet sich jedes Video in einem neuen IINA-Fenster, damit Sie weiter stöbern können. Schalten Sie <strong>Medien in neuem IINA-Fenster öffnen</strong> aus, um im aktuellen Fenster abzuspielen.',
   'help.browse.3':
     'Sie können mehrere Server hinzufügen und im Browser zwischen ihnen wechseln. Beim Abmelden wird der Server entfernt; zum erneuten Hinzufügen benötigen Sie seine URL und Ihre Zugangsdaten.',
+  'help.browse.userData':
+    'Mit den Tasten ✓ und ♥ bei einem Film oder einer Episode markieren Sie ihn als gesehen oder ungesehen und fügen ihn zu den Favoriten hinzu oder entfernen ihn daraus. Serien, Alben, Interpreten und Titel haben nur ♥.',
   'help.playing.title': 'Während ein Jellyfin-Video läuft',
   'help.playing.1': 'Jede dieser Funktionen lässt sich in den Plugin-Einstellungen ausschalten:',
   'help.playing.2':
@@ -45,6 +47,8 @@
   'help.menu.4': '<strong>Jellyfin-Browser anzeigen</strong> (<kbd>⌘⇧J</kbd>): Den Browser öffnen.',
   'help.menu.5':
     '<strong>Intro/Abspann überspringen</strong> (<kbd>⌘⇧K</kbd>): Das gerade laufende Intro, den Rückblick, Abspann, die Vorschau oder Werbung überspringen, auch während eines Countdowns zum automatischen Überspringen.',
+  'help.menu.userData':
+    '<strong>Gesehen</strong> und <strong>Favorit</strong>: abgehakt, wenn das wiedergegebene Objekt in Jellyfin gesehen oder ein Favorit ist. Ein Klick ändert es, im selben Konto, an das der Wiedergabefortschritt geht.',
   'help.menu.6':
     '<strong>Jellyfin-Version</strong>: Nur für Einträge mit mehreren Versionen in Jellyfin (zum Beispiel 4K und 1080p). Wechselt die Version und behält Ihre Position bei.',
   'help.links.title': 'Jellyfin-Links direkt öffnen',

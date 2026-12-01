@@ -475,3 +475,39 @@ test('a skip to the end whose seek never lands is taken as the position after a 
   await flush();
   assert.equal(startReports(requests).length, 2);
 });
+
+test('a successful mark as watched passes the item on, so the menu can follow', async () => {
+  const marked = [];
+  const { tracker } = createTracker({
+    onMarkedWatched: (itemId, target) => marked.push([itemId, target]),
+  });
+
+  assert.equal(await tracker.markAsWatched('https://jf.example', 'itemA', 'key'), true);
+
+  // Built inside the module's vm context: compare a plain copy.
+  assert.deepEqual(JSON.parse(JSON.stringify(marked)), [
+    ['itemA', { serverBase: 'https://jf.example', apiKey: 'key' }],
+  ]);
+});
+
+test('a failed mark as watched passes nothing on', async () => {
+  const marked = [];
+  const { tracker } = createTracker({
+    onMarkedWatched: (itemId) => marked.push(itemId),
+    http: { post: async () => ({ statusCode: 500 }) },
+  });
+
+  assert.equal(await tracker.markAsWatched('https://jf.example', 'itemA', 'key'), false);
+
+  assert.deepEqual(marked, []);
+});
+
+test('an error in the watched callback does not fail the mark', async () => {
+  const { tracker } = createTracker({
+    onMarkedWatched: () => {
+      throw new Error('menu gone');
+    },
+  });
+
+  assert.equal(await tracker.markAsWatched('https://jf.example', 'itemA', 'key'), true);
+});

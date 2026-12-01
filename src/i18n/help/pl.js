@@ -23,6 +23,8 @@
     'Domyślnie każde wideo otwiera się w nowym oknie IINA, aby można było dalej przeglądać. Wyłącz <strong>Otwieraj multimedia w nowym oknie IINA</strong>, aby odtwarzać w bieżącym.',
   'help.browse.3':
     'Możesz dodać kilka serwerów i przełączać się między nimi w przeglądarce. Wylogowanie usuwa serwer; aby dodać go ponownie, potrzebne będą jego adres URL i dane logowania.',
+  'help.browse.userData':
+    'Przyciski ✓ i ♥ przy filmie lub odcinku oznaczają go jako obejrzany lub nieobejrzany oraz dodają go do ulubionych lub z nich usuwają. Seriale, albumy, wykonawcy i utwory mają tylko ♥.',
   'help.playing.title': 'Podczas odtwarzania wideo z Jellyfin',
   'help.playing.1': 'Każdą z tych funkcji można wyłączyć w ustawieniach wtyczki:',
   'help.playing.2':
@@ -45,6 +47,8 @@
     '<strong>Pokaż przeglądarkę Jellyfin</strong> (<kbd>⌘⇧J</kbd>): otwiera przeglądarkę.',
   'help.menu.5':
     '<strong>Pomiń czołówkę/napisy końcowe</strong> (<kbd>⌘⇧K</kbd>): przeskakuje odtwarzaną właśnie czołówkę, streszczenie, napisy końcowe, zapowiedź lub reklamę, także podczas odliczania przed automatycznym pominięciem.',
+  'help.menu.userData':
+    '<strong>Obejrzane</strong> i <strong>Ulubione</strong>: zaznaczone, gdy odtwarzany element jest w Jellyfin obejrzany lub ulubiony. Kliknij, aby to zmienić – na tym samym koncie, na które trafia postęp odtwarzania.',
   'help.menu.6':
     '<strong>Wersja w Jellyfin</strong>: tylko dla elementów z kilkoma wersjami w Jellyfin (np. 4K i 1080p). Przełącza wersję i zachowuje pozycję.',
   'help.links.title': 'Bezpośrednie otwieranie linków Jellyfin',
