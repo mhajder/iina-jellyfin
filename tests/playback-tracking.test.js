@@ -258,3 +258,218 @@ test('without a version in the URL the first media source is reported', async ()
   const start = requests.find((request) => request.url.includes('/Sessions/Playing?'));
   assert.equal(start.data.MediaSourceId, 'first');
 });
+
+// Resume gate (other features wait for the resume seek)
+
+const runAtOnce = { setTimeout: (callback) => callback() };
+const resumeAt = (seconds) => async () => ({
+  UserData: { PlaybackPositionTicks: seconds * 10000000 },
+});
+
+test('the resume gate settles with the resume seek target once the seek is issued', async () => {
+  const seeks = [];
+  const core = {
+    status: { position: 0, duration: 3600, paused: false },
+    seekTo: (position) => seeks.push(position),
+    osd() {},
+  };
+  const { tracker } = createTracker({ fetchItemMetadata: resumeAt(1200), core }, runAtOnce);
+
+  tracker.startPlaybackTracking('https://jf.example', 'itemA', 'key');
+  const target = await tracker.whenResumeSettled();
+
+  assert.equal(target, 1200);
+  assert.deepEqual(seeks, [1200]);
+});
+
+test('the resume gate settles with null when there is no resume point', async () => {
+  const { tracker } = createTracker({ fetchItemMetadata: resumeAt(0) }, runAtOnce);
+
+  tracker.startPlaybackTracking('https://jf.example', 'itemA', 'key');
+
+  assert.equal(await tracker.whenResumeSettled(), null);
+});
+
+test('the resume gate settles with null when the lookup fails', async () => {
+  const { tracker } = createTracker(
+    {
+      fetchItemMetadata: async () => {
+        throw new Error('offline');
+      },
+    },
+    runAtOnce
+  );
+
+  tracker.startPlaybackTracking('https://jf.example', 'itemA', 'key');
+
+  assert.equal(await tracker.whenResumeSettled(), null);
+});
+
+test('the resume gate settles with null for a version switch, which does not seek', async () => {
+  const { tracker } = createTracker({ fetchItemMetadata: resumeAt(1200) }, runAtOnce);
+
+  tracker.startPlaybackTracking('https://jf.example', 'itemA', 'key', { startPosition: 300 });
+
+  assert.equal(await tracker.whenResumeSettled(), null);
+});
+
+test('stopping while the resume is pending settles the gate with null', async () => {
+  // setTimeout never fires, so the resume seek stays scheduled.
+  const { tracker } = createTracker({ fetchItemMetadata: resumeAt(1200) });
+
+  tracker.startPlaybackTracking('https://jf.example', 'itemA', 'key');
+  const settled = tracker.whenResumeSettled();
+  await flush();
+  tracker.stopPlaybackTracking();
+
+  assert.equal(await settled, null);
+});
+
+test('with progress sync off the resume gate is already settled', async () => {
+  const { tracker } = createTracker({ preferences: { get: () => false } });
+
+  tracker.startPlaybackTracking('https://jf.example', 'itemA', 'key');
+
+  assert.equal(await tracker.whenResumeSettled(), null);
+});
+
+// Skipping to the end
+
+test('a skip to the end marks the item watched and stops at the end', async () => {
+  const { tracker, status, requests, tick } = createTracker();
+
+  await tracker.startPlaybackTracking('https://jf.example', 'itemA', 'key');
+  status.position = 3300;
+  tick();
+
+  tracker.finishCurrentItem();
+  // mpv still reports the position from before the seek.
+  tick();
+  tracker.stopPlaybackTracking();
+  await flush();
+
+  const watched = requests.filter((request) => request.url.includes('/UserPlayedItems/itemA'));
+  assert.equal(watched.length, 1);
+  const stop = requests.find((request) => request.url.includes('/Sessions/Playing/Stopped'));
+  assert.equal(stop.data.PositionTicks, 3600 * 10000000);
+});
+
+test('a skip to the end of an item already marked watched does not mark it again', async () => {
+  const { tracker, status, requests, tick } = createTracker();
+
+  await tracker.startPlaybackTracking('https://jf.example', 'itemA', 'key');
+  status.position = 3500;
+  for (let i = 0; i < 10; i++) tick();
+  tracker.finishCurrentItem();
+  await flush();
+
+  const watched = requests.filter((request) => request.url.includes('/UserPlayedItems/itemA'));
+  assert.equal(watched.length, 1);
+});
+
+test('a skip to the end without a tracked item does nothing', () => {
+  const { tracker, requests } = createTracker();
+
+  tracker.finishCurrentItem();
+
+  assert.equal(requests.length, 0);
+});
+
+test('with progress sync turned off, the next file does not get the previous resume target', async () => {
+  const prefs = { sync_playback_progress: true };
+  const { tracker } = createTracker(
+    { fetchItemMetadata: resumeAt(1200), preferences: { get: (key) => prefs[key] } },
+    runAtOnce
+  );
+
+  tracker.startPlaybackTracking('https://jf.example', 'itemA', 'key');
+  assert.equal(await tracker.whenResumeSettled(), 1200);
+
+  prefs.sync_playback_progress = false;
+  tracker.startPlaybackTracking('https://jf.example', 'itemB', 'key');
+
+  assert.equal(await tracker.whenResumeSettled(), null);
+});
+
+const startReports = (requests) =>
+  requests.filter((request) => /\/Sessions\/Playing(\?|$)/.test(request.url));
+
+test('after a skip to the end, the old position before the seek lands is not a seek back', async () => {
+  const { tracker, status, requests, tick } = createTracker();
+
+  await tracker.startPlaybackTracking('https://jf.example', 'itemA', 'key');
+  status.position = 3300;
+  tick();
+  tracker.finishCurrentItem();
+  // The tick sees the end and hands over to the seek-back watch.
+  tick();
+
+  // mpv still reports the credits position: the seek has not landed.
+  tick();
+  tick();
+  await flush();
+  assert.equal(startReports(requests).length, 1);
+
+  // The seek lands at the end, then the viewer really seeks back.
+  status.position = 3599;
+  tick();
+  status.position = 1000;
+  tick();
+  await flush();
+  assert.equal(startReports(requests).length, 2);
+});
+
+test('a pause right after a skip to the end keeps reporting the end', async () => {
+  const { tracker, status, requests, tick } = createTracker();
+
+  await tracker.startPlaybackTracking('https://jf.example', 'itemA', 'key');
+  status.position = 3300;
+  tick();
+  tracker.finishCurrentItem();
+
+  // Paused before the seek landed, so mpv still reports the credits position.
+  status.paused = true;
+  tracker.handlePauseChange();
+  tracker.stopPlaybackTracking();
+  await flush();
+
+  const progress = requests.filter((request) => request.url.includes('/Sessions/Playing/Progress'));
+  assert.equal(progress.at(-1).data.PositionTicks, 3600 * 10000000);
+  const stop = requests.find((request) => request.url.includes('/Sessions/Playing/Stopped'));
+  assert.equal(stop.data.PositionTicks, 3600 * 10000000);
+});
+
+test('a seek back right after a skip to the end, before the end was seen, restarts tracking', async () => {
+  const { tracker, status, requests, tick } = createTracker();
+
+  await tracker.startPlaybackTracking('https://jf.example', 'itemA', 'key');
+  status.position = 3300;
+  tick();
+  tracker.finishCurrentItem();
+  tick();
+
+  // The viewer seeks back to 1000s before any tick saw the end.
+  status.position = 1000;
+  tick();
+  await flush();
+
+  assert.equal(startReports(requests).length, 2);
+});
+
+test('a skip to the end whose seek never lands is taken as the position after a few ticks', async () => {
+  const { tracker, status, requests, tick } = createTracker();
+
+  await tracker.startPlaybackTracking('https://jf.example', 'itemA', 'key');
+  status.position = 3300;
+  tick();
+  tracker.finishCurrentItem();
+  tick();
+
+  for (let i = 0; i < 10; i++) tick();
+  await flush();
+  assert.equal(startReports(requests).length, 1);
+
+  tick();
+  await flush();
+  assert.equal(startReports(requests).length, 2);
+});

@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <!--
+      Skip Intro / Skip Credits / Next Episode button drawn over the video, and
+      the Cancel button of an automatic skip counting down. The plugin shows
+      and hides the overlay; this page only sets the labels and reports clicks.
+      Only elements with data-clickable receive mouse events.
+    -->
+    <style>
+      html,
+      body {
+        margin: 0;
+        width: 100%;
+        height: 100%;
+        background: transparent;
+        overflow: hidden;
+      }
+
+      #controls {
+        position: absolute;
+        right: 40px;
+        bottom: 120px;
+        display: flex;
+        gap: 10px;
+      }
+
+      #controls[hidden] {
+        display: none;
+      }
+
+      button {
+        padding: 10px 22px;
+        border: 1px solid rgba(255, 255, 255, 0.35);
+        border-radius: 999px;
+        background: rgba(20, 20, 20, 0.72);
+        color: #fff;
+        font:
+          600 15px -apple-system,
+          BlinkMacSystemFont,
+          sans-serif;
+        letter-spacing: 0.02em;
+        font-variant-numeric: tabular-nums;
+        cursor: pointer;
+        -webkit-backdrop-filter: blur(12px);
+        backdrop-filter: blur(12px);
+        box-shadow: 0 4px 18px rgba(0, 0, 0, 0.35);
+        transition: background 0.15s ease;
+      }
+
+      button:hover {
+        background: rgba(255, 255, 255, 0.9);
+        color: #111;
+      }
+
+      #cancel {
+        font-weight: 500;
+        background: rgba(20, 20, 20, 0.5);
+      }
+
+      button[hidden] {
+        display: none;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="controls" hidden>
+      <button id="cancel" type="button" data-clickable hidden>Cancel</button>
+      <button id="skip" type="button" data-clickable>Skip Intro</button>
+    </div>
+    <script>
+      (function () {
+        const controls = document.getElementById('controls');
+        const skip = document.getElementById('skip');
+        const cancel = document.getElementById('cancel');
+        if (typeof iina === 'undefined') return;
+
+        iina.onMessage('show', (data) => {
+          skip.textContent = (data && data.label) || 'Skip';
+          cancel.hidden = !(data && data.cancel);
+          controls.hidden = false;
+          // Tells the plugin this show arrived, so it stops sending it again.
+          iina.postMessage('shown', data && data.seq);
+        });
+
+        iina.onMessage('hide', () => {
+          controls.hidden = true;
+        });
+
+        skip.addEventListener('click', () => {
+          iina.postMessage('skip');
+        });
+
+        cancel.addEventListener('click', () => {
+          iina.postMessage('cancel');
+        });
+
+        iina.postMessage('ready');
+      })();
+    </script>
+  </body>
+</html>

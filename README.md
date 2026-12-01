@@ -55,8 +55,9 @@ A comprehensive IINA plugin that provides Jellyfin media server integration, inc
   - Accurate resume positions across devices
 - **Configurable preferences**: Customizable settings through IINA's preferences panel
 - **On-screen notifications**: Optional OSD messages to keep you informed
-- **Keyboard shortcuts**: Quick access to browser sidebar (Cmd+Shift+J)
+- **Keyboard shortcuts**: Quick access to browser sidebar (Cmd+Shift+J) and skipping intros/credits (Cmd+Shift+K)
 - **Autoplay support**: Automatically queues the next episode in a series when available, with cross-season support
+- **Skip intro and credits**: A Skip button over the video during intros, recaps, credits, previews and commercials (Cmd+Shift+K), a Next Episode (or Play Next) button on credits that run to the end, and optional auto-skip with a cancellable countdown. Needs Jellyfin 10.10+ with a segment plugin such as Intro Skipper
 - **Version switching**: For items with several versions in Jellyfin (e.g. 4K and 1080p files), switch between them during playback from the plugin menu, keeping your position
 
 ## 📦 Installation
@@ -186,6 +187,14 @@ Access plugin settings through IINA → Settings → Plugins → Jellyfin. They 
 - **Open media in a new IINA window**: Play what you pick in the Jellyfin browser in a separate window, so you can keep browsing.
 - **Show the Jellyfin title**: Show the movie or episode title from Jellyfin instead of the file name from the stream URL
 - **Autoplay the next episode**: Queue the next episode while one plays, continuing into the next season
+- **Skip intro and credits**: Turn the whole feature on or off (on by default): jump past intros, recaps, credits, previews and commercials with Cmd+Shift+K, a button or automatically. Needs Jellyfin 10.10+ with a segment plugin such as Intro Skipper on the server
+  - **Show a Skip Intro / Skip Credits button**: During an intro, recap, credits, preview or commercial, show a button to jump past it; it reads Next Episode on credits that run to the end when another episode is queued, or Play Next when something else follows in the playlist
+  - **Skip intros and recaps automatically**: Jump past each intro and recap once, without pressing the button
+  - **Skip credits automatically**: Jump past the credits once, without pressing the button
+  - **Skip previews automatically**: Jump past the "next time on" preview once, without pressing the button
+  - **Skip commercials automatically**: Jump past each commercial break once, without pressing the button
+  - **Count down before skipping automatically**: Wait 5 seconds of playback with a Cancel button before an automatic skip (on by default)
+  - **Mark intros and credits as chapters**: Replace the file's own chapters with each segment's start and end, so they show in IINA's chapter list (files without segments keep theirs), and as seek bar marks with IINA's chapter-position setting on (off by default)
 
 ### Languages & Subtitles
 

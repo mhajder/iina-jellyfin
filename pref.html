@@ -148,6 +148,87 @@
       </p>
     </div>
 
+    <div class="pref check">
+      <label>
+        <input type="checkbox" data-type="bool" data-pref-key="skip_intro_credits_enabled" />
+        Skip intro and credits
+      </label>
+      <p class="help">
+        Jump past intros, recaps, credits, previews and commercials with ⌘⇧K, a button or
+        automatically, using the times from the server. Needs Jellyfin 10.10 or newer with a segment
+        plugin such as Intro Skipper on the server.
+      </p>
+    </div>
+
+    <div class="pref check depends">
+      <label>
+        <input type="checkbox" data-type="bool" data-pref-key="skip_segments_enabled" />
+        Show a Skip Intro / Skip Credits button
+      </label>
+      <p class="help">
+        During an intro, recap, credits, preview or commercial, show a button to jump past it. When
+        the credits run to the end and another episode is queued, it reads Next Episode, or Play
+        Next when something else follows in the playlist.
+      </p>
+    </div>
+
+    <div class="pref check depends">
+      <label>
+        <input type="checkbox" data-type="bool" data-pref-key="auto_skip_intro" />
+        Skip intros and recaps automatically
+      </label>
+      <p class="help">Jump past each intro and recap once, without pressing the button.</p>
+    </div>
+
+    <div class="pref check depends">
+      <label>
+        <input type="checkbox" data-type="bool" data-pref-key="auto_skip_outro" />
+        Skip credits automatically
+      </label>
+      <p class="help">Jump past the credits once, without pressing the button.</p>
+    </div>
+
+    <div class="pref check depends">
+      <label>
+        <input type="checkbox" data-type="bool" data-pref-key="auto_skip_preview" />
+        Skip previews automatically
+      </label>
+      <p class="help">Jump past the "next time on" preview once, without pressing the button.</p>
+    </div>
+
+    <div class="pref check depends">
+      <label>
+        <input type="checkbox" data-type="bool" data-pref-key="auto_skip_commercial" />
+        Skip commercials automatically
+      </label>
+      <p class="help">Jump past each commercial break once, without pressing the button.</p>
+    </div>
+
+    <div class="pref check depends">
+      <label>
+        <input type="checkbox" data-type="bool" data-pref-key="auto_skip_countdown" />
+        Count down before skipping automatically
+      </label>
+      <p class="help">
+        Wait 5 seconds of playback with a Cancel button before an automatic skip. Turn off to skip
+        straight away.
+      </p>
+    </div>
+
+    <div class="pref check depends">
+      <label>
+        <input type="checkbox" data-type="bool" data-pref-key="segment_chapters_enabled" />
+        Mark intros and credits as chapters
+      </label>
+      <p class="help">
+        Replace the file's own chapters with where each intro, recap, credits, preview and
+        commercial starts and ends, so they show in IINA's chapter list. Files without any on the
+        server keep their chapters. To see them as marks on the seek bar, also turn on IINA's
+        setting for showing chapter positions (search IINA's Settings for "chapter"). Applies from
+        the next file you open.
+      </p>
+    </div>
+
     <h2>Languages &amp; Subtitles</h2>
 
     <div class="pref field">

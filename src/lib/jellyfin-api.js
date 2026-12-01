@@ -248,6 +248,31 @@ function createJellyfinApi({ http, preferences, log }) {
     }
   }
 
+  /**
+   * The item's intro, credits, recap, preview and commercial segments
+   * (Jellyfin 10.10+). The server only has them when a segment provider
+   * plugin such as Intro Skipper is installed; older servers answer 404,
+   * which throws like any failed request.
+   */
+  async function fetchMediaSegments(serverBase, itemId, apiKey) {
+    const types = ['Intro', 'Outro', 'Recap', 'Preview', 'Commercial']
+      .map((type) => `includeSegmentTypes=${type}`)
+      .join('&');
+    const segmentsUrl = `${serverBase}/MediaSegments/${itemId}?${types}&ApiKey=${encodeURIComponent(apiKey)}`;
+    log(`Fetching media segments from: ${segmentsUrl}`);
+
+    const response = await http.get(segmentsUrl, {
+      headers: buildJellyfinHeaders(apiKey, {
+        Accept: 'application/json',
+      }),
+    });
+
+    throwOnErrorStatus(response);
+    if (!response.data) return [];
+    const data = typeof response.data === 'object' ? response.data : JSON.parse(response.data);
+    return data && Array.isArray(data.Items) ? data.Items : [];
+  }
+
   function secondsToTicks(seconds) {
     return Math.round(seconds * 10000000);
   }
@@ -263,6 +288,7 @@ function createJellyfinApi({ http, preferences, log }) {
     isJellyfinUrl,
     fetchPlaybackInfo,
     fetchItemMetadata,
+    fetchMediaSegments,
     secondsToTicks,
     ticksToSeconds,
   };
