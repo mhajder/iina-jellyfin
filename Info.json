@@ -1,7 +1,7 @@
 {
   "name": "Jellyfin",
   "identifier": "com.mhajder.iina-jellyfin",
-  "version": "0.9.2",
+  "version": "0.10.0",
   "description": "Jellyfin plugin for IINA, enabling seamless media playback and subtitle management.",
   "author": {
     "name": "Mateusz Hajder",
@@ -53,27 +53,37 @@
     "en": {
       "name": "Jellyfin",
       "description": "Jellyfin plugin for IINA, enabling seamless media playback and subtitle management.",
-      "sidebarTab": { "name": "Jellyfin" }
+      "sidebarTab": {
+        "name": "Jellyfin"
+      }
     },
     "pl": {
       "name": "Jellyfin",
       "description": "Wtyczka Jellyfin dla IINA: wygodne odtwarzanie multimediów i zarządzanie napisami.",
-      "sidebarTab": { "name": "Jellyfin" }
+      "sidebarTab": {
+        "name": "Jellyfin"
+      }
     },
     "de": {
       "name": "Jellyfin",
       "description": "Jellyfin-Plugin für IINA für nahtlose Medienwiedergabe und Untertitelverwaltung.",
-      "sidebarTab": { "name": "Jellyfin" }
+      "sidebarTab": {
+        "name": "Jellyfin"
+      }
     },
     "pt": {
       "name": "Jellyfin",
       "description": "Plugin Jellyfin para o IINA, para uma reprodução de multimédia fluida e gestão de legendas.",
-      "sidebarTab": { "name": "Jellyfin" }
+      "sidebarTab": {
+        "name": "Jellyfin"
+      }
     },
     "es": {
       "name": "Jellyfin",
       "description": "Plugin de Jellyfin para IINA que permite una reproducción multimedia fluida y la gestión de subtítulos.",
-      "sidebarTab": { "name": "Jellyfin" }
+      "sidebarTab": {
+        "name": "Jellyfin"
+      }
     }
   },
   "ghRepo": "mhajder/iina-jellyfin",
