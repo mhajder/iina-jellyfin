@@ -100,6 +100,9 @@ debugLog('Jellyfin Sidebar loaded');
  */
 let i18nStrings = {};
 
+// The least time between two reloads of the shown content on focus.
+const FOCUS_REFRESH_INTERVAL_MS = 15000;
+
 function t(key, params) {
   const template = Object.prototype.hasOwnProperty.call(i18nStrings, key) ? i18nStrings[key] : key;
   if (!params) return template;
@@ -236,6 +239,7 @@ class JellyfinSidebar {
     this.setupEventListeners();
     this.setupTabNavigation();
     this.setupMessageHandlers();
+    this.setupRefreshOnFocus();
 
     // Request session data from main plugin
     this.requestSessionData();
@@ -401,6 +405,29 @@ class JellyfinSidebar {
           this.loadMusic();
         }
       });
+    });
+  }
+
+  /**
+   * Watching something changes Continue Watching, Next Up and the watched
+   * marks, so the browser quietly reloads what it shows when it is looked at
+   * again: the window regains focus or the page becomes visible. At most once
+   * per FOCUS_REFRESH_INTERVAL_MS, counted from start-up, which just loaded.
+   */
+  setupRefreshOnFocus() {
+    this.lastFocusRefresh = Date.now();
+    const refresh = () => {
+      const now = Date.now();
+      if (now - this.lastFocusRefresh < FOCUS_REFRESH_INTERVAL_MS) return;
+      this.lastFocusRefresh = now;
+      this.refreshVisibleContent();
+    };
+
+    if (typeof window.addEventListener === 'function') {
+      window.addEventListener('focus', refresh);
+    }
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') refresh();
     });
   }
 

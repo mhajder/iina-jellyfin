@@ -27,6 +27,7 @@ const MEDIA_METHODS = [
   'openAlbumInJellyfin',
   'hideAlbumTracks',
   'scrollToTop',
+  'refreshVisibleContent',
 ];
 
 const flush = () => new Promise((resolve) => setImmediate(resolve));
@@ -171,8 +172,13 @@ function loadSidebar({ readyState = 'complete', bridge = true, respond } = {}) {
     };
   };
 
+  const windowListeners = {};
   const context = vm.createContext({
-    window: {},
+    window: {
+      addEventListener(type, listener) {
+        (windowListeners[type] ||= []).push(listener);
+      },
+    },
     document: dom.document,
     console: { log: (line) => logged.push(line) },
     fetch,
@@ -209,6 +215,7 @@ function loadSidebar({ readyState = 'complete', bridge = true, respond } = {}) {
     },
     dom,
     handlers,
+    fireWindow: (type) => (windowListeners[type] || []).forEach((listener) => listener()),
     posted,
     postedNames: () => posted.map((message) => message.name),
     logged,
@@ -594,6 +601,35 @@ test('choosing a season loads its episodes', () => {
   assert.deepEqual(plain(env.mediaCalls.map(({ name, args }) => ({ name, args }))), [
     { name: 'loadEpisodes', args: ['season-2'] },
   ]);
+});
+
+test('focus or a visible page refreshes the shown content at most every 15 seconds', () => {
+  const env = loadSidebar();
+  const refreshes = () =>
+    env.mediaCallNames().filter((name) => name === 'refreshVisibleContent').length;
+
+  // Start-up just loaded everything.
+  env.fireWindow('focus');
+  assert.equal(refreshes(), 0);
+
+  env.sidebar.lastFocusRefresh -= 15000;
+  env.fireWindow('focus');
+  env.fireWindow('focus');
+  assert.equal(refreshes(), 1);
+
+  env.sidebar.lastFocusRefresh -= 15000;
+  env.dom.document.visibilityState = 'hidden';
+  env.dom.fire('visibilitychange');
+  assert.equal(refreshes(), 1, 'hiding the page refreshes nothing');
+  env.dom.document.visibilityState = 'visible';
+  env.dom.fire('visibilitychange');
+  assert.equal(refreshes(), 2);
+});
+
+test('the sidebar starts in a page without window listeners', () => {
+  const env = loadSidebar();
+  delete env.window.addEventListener;
+  assert.doesNotThrow(() => new env.window.JellyfinSidebar());
 });
 
 test('the filter buttons show and hide their filter panels', () => {

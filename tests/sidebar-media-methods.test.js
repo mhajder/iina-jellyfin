@@ -738,6 +738,130 @@ test('home rows show an empty state or an error when there is nothing to list', 
   assert.match(document.getElementById('continueWatchingList').innerHTML, /Failed to load/);
 });
 
+// The Home tab button, marked active, as index.html starts.
+function showHomeTab(document, tab = 'home') {
+  const tabButton = document.getElementById('homeTabButton');
+  tabButton.classList.add('tab-button', 'active');
+  tabButton.dataset.tab = tab;
+}
+
+test('a refresh on the Home tab quietly reloads continue watching and next up', async () => {
+  const { client, document, http, scrolls } = createClient();
+  showHomeTab(document);
+  const resume = document.getElementById('continueWatchingList');
+  const nextUp = document.getElementById('nextUpList');
+  resume.innerHTML = '<div>old resume row</div>';
+  nextUp.innerHTML = '<div>old next up row</div>';
+
+  const refreshed = client.refreshVisibleContent();
+  // No loading state while the requests are out.
+  assert.equal(resume.innerHTML, '<div>old resume row</div>');
+  assert.equal(nextUp.innerHTML, '<div>old next up row</div>');
+  assert.deepEqual(http.requests.map((r) => r.path).sort(), ['/Shows/NextUp', '/UserItems/Resume']);
+
+  http.requests
+    .find((r) => r.path === '/UserItems/Resume')
+    .resolve({
+      Items: [{ Id: 'r2', Type: 'Movie', Name: 'New' }],
+    });
+  http.requests.find((r) => r.path === '/Shows/NextUp').reject(new Error('offline'));
+  await refreshed;
+
+  assert.equal(resume.children[0].dataset.itemId, 'r2');
+  // A failed quiet refresh keeps the row it had.
+  assert.equal(nextUp.innerHTML, '<div>old next up row</div>');
+  assert.deepEqual(scrolls, []);
+});
+
+test('a refresh leaves a Home row that is still loading to its own request', async () => {
+  const { client, document, http } = createClient();
+  showHomeTab(document);
+  const resume = document.getElementById('continueWatchingList');
+
+  const loading = client.loadContinueWatching();
+  assert.match(resume.innerHTML, /class="loading"/);
+  const refreshed = client.refreshVisibleContent();
+  // Only Next Up, which was not loading, is asked again.
+  assert.deepEqual(http.requests.map((r) => r.path).sort(), ['/Shows/NextUp', '/UserItems/Resume']);
+
+  // Had the quiet reload taken over and failed, the loading state would stay.
+  http.requests.find((r) => r.path === '/UserItems/Resume').reject(new Error('offline'));
+  http.requests.find((r) => r.path === '/Shows/NextUp').resolve({ Items: [] });
+  await Promise.all([loading, refreshed]);
+  assert.match(resume.innerHTML, /Failed to load/);
+});
+
+test('a refresh reloads nothing on other tabs or while signed out', async () => {
+  const { client, document, http } = createClient();
+  showHomeTab(document, 'movies');
+  await client.refreshVisibleContent();
+  assert.equal(http.requests.length, 0);
+
+  showHomeTab(document);
+  client.currentUser = null;
+  await client.refreshVisibleContent();
+  assert.equal(http.requests.length, 0);
+});
+
+test('a refresh with a series open reloads its season and keeps the selected episode', async () => {
+  const { client, document, http } = createClient();
+  showHomeTab(document);
+  client.selectedItem = { Id: 's1', Type: 'Series' };
+  document.getElementById('episodeSection').style.display = 'block';
+  document.getElementById('seasonSelect').value = 'x1';
+  const episodes = (played) => ({
+    Items: [
+      { Id: 'e1', IndexNumber: 1, MediaSources: [{}], UserData: { Played: played } },
+      { Id: 'e2', IndexNumber: 2, MediaSources: [{}], UserData: { Played: false } },
+    ],
+  });
+  http.reply = () => episodes(false);
+  await client.loadEpisodes('x1');
+  document.getElementById('episodeList').children[1].click();
+  http.requests.length = 0;
+
+  const list = document.getElementById('episodeList');
+  http.reply = null;
+  const refreshed = client.refreshVisibleContent();
+  assert.equal(list.children.length, 2, 'the list stays while reloading');
+  assert.deepEqual(
+    http.requests.map((r) => [r.path, r.params.get('seasonId')]),
+    [['/Shows/s1/Episodes', 'x1']]
+  );
+  http.requests[0].resolve(episodes(true));
+  await refreshed;
+
+  const [first, second] = list.children;
+  assert.match(first.innerHTML, /data-toggle="played" aria-pressed="true"/);
+  assert.equal(second.classList.contains('selected'), true);
+  assert.equal(client.selectedEpisode.Id, 'e2');
+  assert.equal(document.getElementById('playEpisodeBtn').disabled, false);
+
+  // A failed quiet reload keeps the list; a selected episode that is gone
+  // is no longer playable from the picker.
+  http.reply = () => {
+    throw new Error('offline');
+  };
+  await client.refreshVisibleContent();
+  assert.equal(list.children.length, 2);
+
+  http.reply = () => ({ Items: [{ Id: 'e1', IndexNumber: 1, MediaSources: [{}] }] });
+  await client.refreshVisibleContent();
+  assert.equal(client.selectedEpisode, null);
+  assert.equal(document.getElementById('playEpisodeBtn').disabled, true);
+});
+
+test('a refresh with a series open but no season chosen reloads nothing', async () => {
+  const { client, document, http } = createClient();
+  showHomeTab(document);
+  document.getElementById('episodeSection').style.display = 'block';
+  document.getElementById('seasonSelect').value = '';
+
+  await client.refreshVisibleContent();
+
+  assert.equal(http.requests.length, 0);
+});
+
 test('genre options are escaped and shared by the movie and series filters', async () => {
   const { client, document, http } = createClient();
   http.reply = () => ({ Items: [{ Name: 'Action' }, { Name: 'Rock & "Roll" <x>' }] });

@@ -40,6 +40,30 @@ window.createSidebarMediaMethods = function createSidebarMediaMethods(debugLog, 
     },
 
     /**
+     * Mark a load as running until `settleLoad` with the same ticket. A quiet
+     * refresh skips a container whose load is still running: that load shows
+     * fresh data anyway, and taking its ticket would leave its loading state
+     * behind if the quiet one then failed.
+     */
+    startLoad(key) {
+      const requestId = this.nextRequestId(key);
+      if (!this.pendingLoads) this.pendingLoads = {};
+      this.pendingLoads[key] = requestId;
+      return requestId;
+    },
+
+    settleLoad(key, requestId) {
+      if (this.pendingLoads && this.pendingLoads[key] === requestId) {
+        delete this.pendingLoads[key];
+      }
+    },
+
+    isLoadPending(key) {
+      const pending = this.pendingLoads ? this.pendingLoads[key] : undefined;
+      return pending !== undefined && pending === this.requestIds[key];
+    },
+
+    /**
      * Move every ticket on so no reply to a request already in flight is
      * rendered. Requests started afterwards take fresh tickets.
      */
@@ -240,12 +264,14 @@ window.createSidebarMediaMethods = function createSidebarMediaMethods(debugLog, 
       this.scrollToTop();
     },
 
-    async loadContinueWatching() {
+    async loadContinueWatching({ silent = false } = {}) {
       if (!this.currentServer || !this.currentUser) return;
 
+      if (silent && this.isLoadPending('continueWatching')) return;
+
       const container = document.getElementById('continueWatchingList');
-      container.innerHTML = state('loading', 'sidebar.loading');
-      const requestId = this.nextRequestId('continueWatching');
+      if (!silent) container.innerHTML = state('loading', 'sidebar.loading');
+      const requestId = this.startLoad('continueWatching');
 
       try {
         const params = new URLSearchParams({
@@ -273,17 +299,22 @@ window.createSidebarMediaMethods = function createSidebarMediaMethods(debugLog, 
         }
       } catch (error) {
         debugLog('Error loading continue watching:', error);
-        if (!this.isLatestRequest('continueWatching', requestId)) return;
+        // A quiet refresh keeps what is shown rather than an error.
+        if (!this.isLatestRequest('continueWatching', requestId) || silent) return;
         container.innerHTML = state('error', 'sidebar.list.loadFailed');
+      } finally {
+        this.settleLoad('continueWatching', requestId);
       }
     },
 
-    async loadNextUp() {
+    async loadNextUp({ silent = false } = {}) {
       if (!this.currentServer || !this.currentUser) return;
 
+      if (silent && this.isLoadPending('nextUp')) return;
+
       const container = document.getElementById('nextUpList');
-      container.innerHTML = state('loading', 'sidebar.loading');
-      const requestId = this.nextRequestId('nextUp');
+      if (!silent) container.innerHTML = state('loading', 'sidebar.loading');
+      const requestId = this.startLoad('nextUp');
 
       try {
         const params = new URLSearchParams({
@@ -310,8 +341,11 @@ window.createSidebarMediaMethods = function createSidebarMediaMethods(debugLog, 
         }
       } catch (error) {
         debugLog('Error loading next up:', error);
-        if (!this.isLatestRequest('nextUp', requestId)) return;
+        // A quiet refresh keeps what is shown rather than an error.
+        if (!this.isLatestRequest('nextUp', requestId) || silent) return;
         container.innerHTML = state('error', 'sidebar.list.loadFailed');
+      } finally {
+        this.settleLoad('nextUp', requestId);
       }
     },
 
@@ -1127,6 +1161,35 @@ window.createSidebarMediaMethods = function createSidebarMediaMethods(debugLog, 
       document.getElementById('openEpisodeInJellyfinBtn').disabled = true;
     },
 
+    /**
+     * Quietly reload what the browser shows, after it was out of view: the
+     * open season's episodes, keeping the selected one, or else the Home
+     * tab's Continue Watching and Next Up rows.
+     */
+    async refreshVisibleContent() {
+      if (!this.currentServer || !this.currentUser) return;
+
+      const episodeSection = document.getElementById('episodeSection');
+      if (episodeSection && episodeSection.style.display === 'block') {
+        const seasonId = document.getElementById('seasonSelect').value;
+        if (!seasonId) return;
+        debugLog('Refreshing the episode list after the browser was shown again');
+        await this.loadEpisodes(seasonId, {
+          silent: true,
+          selectEpisodeId: this.selectedEpisode ? this.selectedEpisode.Id : null,
+        });
+        return;
+      }
+
+      const activeTab = document.querySelector('.tab-button.active');
+      if (!activeTab || activeTab.dataset.tab !== 'home') return;
+      debugLog('Refreshing the Home tab after the browser was shown again');
+      await Promise.all([
+        this.loadContinueWatching({ silent: true }),
+        this.loadNextUp({ silent: true }),
+      ]);
+    },
+
     selectEpisodeRow(episodeEl, episode) {
       document.querySelectorAll('.episode-item').forEach((el) => el.classList.remove('selected'));
       episodeEl.classList.add('selected');
@@ -1137,12 +1200,13 @@ window.createSidebarMediaMethods = function createSidebarMediaMethods(debugLog, 
 
     /**
      * List a season's episodes. `selectEpisodeId` selects that episode once
-     * listed, if it can be played.
+     * listed, if it can be played. `silent` reloads the list in place: no
+     * loading state, and a failure keeps the episodes already shown.
      */
-    async loadEpisodes(seasonId, { selectEpisodeId = null } = {}) {
+    async loadEpisodes(seasonId, { selectEpisodeId = null, silent = false } = {}) {
       // Another season (or a fresh list) shows no selected row, so an episode
       // picked before must not stay playable from the Play button.
-      if (!selectEpisodeId) this.clearEpisodeSelection();
+      if (!silent && !selectEpisodeId) this.clearEpisodeSelection();
 
       if (!seasonId) {
         document.getElementById('episodeList').innerHTML = state(
@@ -1152,9 +1216,11 @@ window.createSidebarMediaMethods = function createSidebarMediaMethods(debugLog, 
         return;
       }
 
+      if (silent && this.isLoadPending('episodes')) return;
+
       const episodeList = document.getElementById('episodeList');
-      episodeList.innerHTML = state('loading', 'sidebar.episodes.loading');
-      const requestId = this.nextRequestId('episodes');
+      if (!silent) episodeList.innerHTML = state('loading', 'sidebar.episodes.loading');
+      const requestId = this.startLoad('episodes');
 
       try {
         const params = new URLSearchParams({
@@ -1241,7 +1307,7 @@ window.createSidebarMediaMethods = function createSidebarMediaMethods(debugLog, 
           if (selectEpisodeId && !selectedEl) {
             // The episode to select is gone or can no longer be played.
             this.clearEpisodeSelection();
-          } else if (selectedEl && typeof selectedEl.scrollIntoView === 'function') {
+          } else if (selectedEl && !silent && typeof selectedEl.scrollIntoView === 'function') {
             selectedEl.scrollIntoView({ block: 'nearest' });
           }
         } else {
@@ -1249,8 +1315,10 @@ window.createSidebarMediaMethods = function createSidebarMediaMethods(debugLog, 
         }
       } catch (error) {
         debugLog('Error loading episodes:', error);
-        if (!this.isLatestRequest('episodes', requestId)) return;
+        if (!this.isLatestRequest('episodes', requestId) || silent) return;
         episodeList.innerHTML = state('error', 'sidebar.episodes.failed');
+      } finally {
+        this.settleLoad('episodes', requestId);
       }
     },
 
