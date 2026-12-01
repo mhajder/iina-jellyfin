@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import vm from 'node:vm';
-import { runScript } from './helpers/load-commonjs.js';
+import { loadCommonJs, runScript } from './helpers/load-commonjs.js';
 
 const SERVER = 'https://jf.example';
 const MOVIE = '0123456789abcdef0123456789abcdef';
@@ -69,7 +69,13 @@ function createView() {
 }
 
 // Load src/index.js with a fake `iina` that records what the plugin does.
-function loadPlugin({ prefs = {}, respond = defaultRespond, window, openResult = true } = {}) {
+function loadPlugin({
+  prefs = {},
+  respond = defaultRespond,
+  window,
+  openResult = true,
+  localizations,
+} = {}) {
   const clock = { now: Date.now() };
   class TestDate extends Date {
     static now() {
@@ -199,6 +205,8 @@ function loadPlugin({ prefs = {}, respond = defaultRespond, window, openResult =
     },
     http,
     utils: {
+      // IINA 1.5+ only; left out, the plugin must stay in English.
+      ...(localizations ? { preferredLocalizations: () => localizations } : {}),
       resolvePath: (path) => path.replace('@tmp/', '/tmp/'),
       open(url) {
         externalOpens.push(url);
@@ -215,10 +223,11 @@ function loadPlugin({ prefs = {}, respond = defaultRespond, window, openResult =
   };
 
   // The lib files are CommonJS; they get the same fake timers as the plugin.
+  // `module` starts empty, as in IINA's require.
   const requireLib = (path) => {
-    const module = { exports: {} };
-    const file = `src/lib/${path.replace('./lib/', '')}`;
-    runScript(file, vm.createContext({ module, exports: module.exports, URL, ...timers }));
+    const module = {};
+    const file = `src/${path.replace('./', '')}`;
+    runScript(file, vm.createContext({ module, URL, ...timers }));
     return module.exports;
   };
 
@@ -271,6 +280,95 @@ const signedInServer = (overrides = {}) => ({
 const withServers = (servers, activeId = servers[0]?.id) => ({
   jellyfin_servers: JSON.stringify(servers),
   jellyfin_active_server_id: activeId,
+});
+
+// Interface language
+
+const PL = loadCommonJs('src/i18n/locales/pl.js');
+const DE = loadCommonJs('src/i18n/locales/de.js');
+
+test('without preferredLocalizations (IINA before 1.5) the plugin is in English', () => {
+  const plugin = loadPlugin();
+
+  assert.equal(plugin.menuState.items[0].title, 'Download Jellyfin Subtitles');
+});
+
+test("the menu and messages follow IINA's language when the plugin has it", () => {
+  const plugin = loadPlugin({ localizations: ['de'] });
+
+  assert.equal(plugin.menuState.items[0].title, DE['menu.downloadSubtitles']);
+  plugin.menuState.items[0].action();
+  assert.deepEqual(plugin.osd, [DE['osd.noJellyfinMedia']]);
+});
+
+test("without a translation for IINA's language the plugin is in English", () => {
+  const plugin = loadPlugin({ localizations: ['fr'] });
+
+  assert.equal(plugin.menuState.items[0].title, 'Download Jellyfin Subtitles');
+  assert.equal(plugin.store.get('auto_language'), 'en');
+});
+
+test('the automatic language is saved for the settings and help pages', () => {
+  const plugin = loadPlugin({ prefs: { interface_language: 'pl' }, localizations: ['de'] });
+
+  // Saved even while a language is chosen, so the pages know what Automatic means.
+  assert.equal(plugin.store.get('auto_language'), 'de');
+});
+
+test('the interface_language preference overrides the macOS language', () => {
+  const plugin = loadPlugin({ prefs: { interface_language: 'pl' }, localizations: ['de'] });
+
+  assert.deepEqual(
+    plugin.menuState.items.map((item) => item.title),
+    [
+      PL['menu.downloadSubtitles'],
+      PL['menu.setTitle'],
+      PL['menu.showBrowser'],
+      PL['menu.skipSegment'],
+    ]
+  );
+});
+
+test('a language changed in the settings applies to the next message', () => {
+  const plugin = loadPlugin({ prefs: { interface_language: 'en' } });
+
+  plugin.store.set('interface_language', 'pl');
+  plugin.findMenuItem('Download Jellyfin Subtitles').action();
+
+  assert.deepEqual(plugin.osd, [PL['osd.noJellyfinMedia']]);
+});
+
+test('a language changed in the settings rebuilds the menu on the next file load', async () => {
+  const plugin = loadPlugin({ prefs: { interface_language: 'en' } });
+
+  plugin.store.set('interface_language', 'pl');
+  assert.equal(plugin.menuState.items[0].title, 'Download Jellyfin Subtitles');
+  plugin.emit('iina.file-loaded', '/Users/me/Movies/local.mkv');
+  await flush();
+
+  assert.equal(plugin.menuState.items[0].title, PL['menu.downloadSubtitles']);
+  assert.equal(plugin.menuState.forceUpdates, 1);
+});
+
+test('a file load in the same language leaves the menu as it is', async () => {
+  const plugin = loadPlugin();
+
+  plugin.emit('iina.file-loaded', '/Users/me/Movies/local.mkv');
+  await flush();
+
+  assert.equal(plugin.menuState.forceUpdates, 0);
+});
+
+test('the sidebar gets its strings in the interface language with the client identity', () => {
+  const plugin = loadPlugin({ prefs: { interface_language: 'pl' } });
+
+  plugin.loadSidebar();
+  plugin.runTimers();
+
+  const { i18n } = plugin.sidebar.posted[0].data;
+  assert.equal(i18n.locale, 'pl');
+  assert.equal(i18n.strings['sidebar.tab.movies'], PL['sidebar.tab.movies']);
+  assert.ok(Object.keys(i18n.strings).every((key) => key.startsWith('sidebar.')));
 });
 
 // Menu

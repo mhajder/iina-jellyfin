@@ -16,3 +16,12 @@ yor = "yor"
 ue = "ue"
 # media seek term (HTML5 `seeked` event)
 seeked = "seeked"
+
+[files]
+# Translations: not English, so not spell-checked as English
+extend-exclude = [
+  "src/i18n/*/pl.js",
+  "src/i18n/*/de.js",
+  "src/i18n/*/pt.js",
+  "src/i18n/*/es.js",
+]

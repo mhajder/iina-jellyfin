@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import vm from 'node:vm';
 import { loadCommonJs, runScript } from './helpers/load-commonjs.js';
+import { englishT } from './helpers/i18n.js';
 
 const { mediaTitleOption } = loadCommonJs('src/lib/media-actions.js');
 
@@ -10,6 +11,7 @@ function loadAutoplayManager(playlist) {
   runScript('src/lib/autoplay-manager.js', context);
   const metadataRequests = [];
   const manager = context.module.exports.createAutoplayManager({
+    t: englishT,
     http: {},
     mpv: {
       getNumber: (name) => (name === 'playlist-count' ? playlist.count : playlist.pos),
@@ -59,6 +61,7 @@ test('a repeated load keeps the next episode marked as queued', async () => {
   const context = vm.createContext({ module: { exports: {} } });
   runScript('src/lib/autoplay-manager.js', context);
   const manager = context.module.exports.createAutoplayManager({
+    t: englishT,
     http: {
       get: async () => ({
         data: {
@@ -107,6 +110,7 @@ test('the next episode is queued with its title quoted for mpv', async () => {
   const context = vm.createContext({ module: { exports: {} } });
   runScript('src/lib/autoplay-manager.js', context);
   const manager = context.module.exports.createAutoplayManager({
+    t: englishT,
     http: {
       get: async () => ({
         data: {

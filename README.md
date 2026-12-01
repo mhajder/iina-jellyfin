@@ -59,6 +59,7 @@ A comprehensive IINA plugin that provides Jellyfin media server integration, inc
 - **Autoplay support**: Automatically queues the next episode in a series when available, with cross-season support
 - **Skip intro and credits**: A Skip button over the video during intros, recaps, credits, previews and commercials (Cmd+Shift+K), a Next Episode (or Play Next) button on credits that run to the end, and optional auto-skip with a cancellable countdown. Needs Jellyfin 10.10+ with a segment plugin such as Intro Skipper
 - **Version switching**: For items with several versions in Jellyfin (e.g. 4K and 1080p files), switch between them during playback from the plugin menu, keeping your position
+- **Translated interface**: English, Polish, German, Portuguese (European) and Spanish. The plugin follows the language IINA is shown in, or the language you pick in its settings
 
 ## 📦 Installation
 
@@ -181,6 +182,10 @@ The plugin automatically detects and processes Jellyfin URLs in these formats:
 ## 🔧 Configuration
 
 Access plugin settings through IINA → Settings → Plugins → Jellyfin. They are grouped the same way there:
+
+### Interface
+
+- **Language**: The language of the Jellyfin browser, plugin menu, on-screen messages, settings and help. **Automatic** (default) uses the language IINA is shown in, and English when the plugin is not translated into it. Choose English, Polski, Deutsch, Português or Español to override it. On-screen messages switch at once, the plugin menu with the next file you open, and the Jellyfin browser in the next player window. Needs IINA 1.5 or newer; older versions show English
 
 ### Playback
 

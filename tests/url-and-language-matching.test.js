@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { loadCommonJs } from './helpers/load-commonjs.js';
+import { englishT } from './helpers/i18n.js';
 
 const { createMediaActionsManager } = loadCommonJs('src/lib/media-actions.js');
 
@@ -9,6 +10,7 @@ function createSubtitleHarness(languages, prefs = {}) {
   const downloads = [];
   const values = { preferred_languages: 'en,eng', download_all_subtitles: false, ...prefs };
   const manager = createMediaActionsManager({
+    t: englishT,
     core: { osd() {} },
     http: {
       async download(url) {

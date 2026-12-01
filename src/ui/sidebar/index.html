@@ -3,24 +3,38 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Jellyfin Browser</title>
+    <title data-i18n="sidebar.pageTitle">Jellyfin Browser</title>
     <link rel="stylesheet" href="sidebar.css" />
   </head>
   <body>
     <div class="container">
       <!-- Server Connection -->
       <div class="server-section">
-        <div class="section-title">Jellyfin Server</div>
+        <div class="section-title" data-i18n="sidebar.server.title">Jellyfin Server</div>
         <div class="server-controls">
-          <div id="serverStatus" class="server-status">Not connected</div>
+          <div id="serverStatus" class="server-status" data-i18n="sidebar.status.notConnected">
+            Not connected
+          </div>
           <!-- Saved Server List -->
           <div id="savedServerList" class="saved-server-list" style="display: none"></div>
           <div style="display: flex; gap: 8px; margin-top: 8px">
-            <button id="connectBtn" class="button primary">Add Server</button>
-            <button id="addServerBtn" class="button primary" style="display: none">
+            <button id="connectBtn" class="button primary" data-i18n="sidebar.server.add">
               Add Server
             </button>
-            <button id="logoutBtn" class="button secondary" style="display: none">
+            <button
+              id="addServerBtn"
+              class="button primary"
+              style="display: none"
+              data-i18n="sidebar.server.add"
+            >
+              Add Server
+            </button>
+            <button
+              id="logoutBtn"
+              class="button secondary"
+              style="display: none"
+              data-i18n="sidebar.server.disconnect"
+            >
               Disconnect
             </button>
           </div>
@@ -29,18 +43,32 @@
 
       <!-- Login Section -->
       <div id="loginSection" class="login-section" style="display: none">
-        <div class="section-title">Login to Jellyfin</div>
+        <div class="section-title" data-i18n="sidebar.login.title">Login to Jellyfin</div>
 
         <!-- Login Method Tabs -->
         <div class="login-method-tabs">
-          <button class="login-method-tab active" data-method="password">Password</button>
-          <button class="login-method-tab" data-method="quickconnect">Quick Connect</button>
+          <button
+            class="login-method-tab active"
+            data-method="password"
+            data-i18n="sidebar.login.passwordTab"
+          >
+            Password
+          </button>
+          <button
+            class="login-method-tab"
+            data-method="quickconnect"
+            data-i18n="sidebar.login.quickConnectTab"
+          >
+            Quick Connect
+          </button>
         </div>
 
         <!-- Password Login Form -->
         <div id="passwordLoginForm" class="login-form">
           <div class="input-group">
-            <label class="input-label" for="serverUrl">Server URL</label>
+            <label class="input-label" for="serverUrl" data-i18n="sidebar.login.serverUrl"
+              >Server URL</label
+            >
             <input
               type="text"
               id="serverUrl"
@@ -49,22 +77,42 @@
             />
           </div>
           <div class="input-group">
-            <label class="input-label" for="username">Username</label>
-            <input type="text" id="username" class="text-input" placeholder="Your username" />
+            <label class="input-label" for="username" data-i18n="sidebar.login.username"
+              >Username</label
+            >
+            <input
+              type="text"
+              id="username"
+              class="text-input"
+              placeholder="Your username"
+              data-i18n-placeholder="sidebar.login.usernamePlaceholder"
+            />
           </div>
           <div class="input-group">
-            <label class="input-label" for="password">Password</label>
-            <input type="password" id="password" class="text-input" placeholder="Your password" />
+            <label class="input-label" for="password" data-i18n="sidebar.login.password"
+              >Password</label
+            >
+            <input
+              type="password"
+              id="password"
+              class="text-input"
+              placeholder="Your password"
+              data-i18n-placeholder="sidebar.login.passwordPlaceholder"
+            />
           </div>
           <div id="loginError" class="error"></div>
-          <button id="loginBtn" class="button">Login</button>
-          <button id="cancelLoginBtn" class="button secondary">Cancel</button>
+          <button id="loginBtn" class="button" data-i18n="sidebar.login.submit">Login</button>
+          <button id="cancelLoginBtn" class="button secondary" data-i18n="sidebar.cancel">
+            Cancel
+          </button>
         </div>
 
         <!-- Quick Connect Form -->
         <div id="quickConnectForm" class="login-form" style="display: none">
           <div class="input-group">
-            <label class="input-label" for="qcServerUrl">Server URL</label>
+            <label class="input-label" for="qcServerUrl" data-i18n="sidebar.login.serverUrl"
+              >Server URL</label
+            >
             <input
               type="text"
               id="qcServerUrl"
@@ -76,53 +124,68 @@
           <!-- Quick Connect Code Display -->
           <div id="qcCodeSection" style="display: none">
             <div class="qc-code-container">
-              <div class="qc-code-label">Enter this code in your Jellyfin dashboard:</div>
+              <div class="qc-code-label" data-i18n="sidebar.qc.codeLabel">
+                Enter this code in your Jellyfin dashboard:
+              </div>
               <div id="qcCode" class="qc-code"></div>
-              <div class="qc-instructions">
-                Go to your Jellyfin server &rarr; User Settings &rarr; Quick Connect and enter the
-                code above.
+              <div class="qc-instructions" data-i18n="sidebar.qc.instructions">
+                Go to your Jellyfin server → User Settings → Quick Connect and enter the code above.
               </div>
             </div>
             <div id="qcPollingStatus" class="qc-polling-status">
               <span class="qc-spinner"></span>
-              <span>Waiting for approval...</span>
+              <span data-i18n="sidebar.qc.waiting">Waiting for approval...</span>
             </div>
           </div>
 
           <div id="qcError" class="error"></div>
-          <button id="qcStartBtn" class="button">Start Quick Connect</button>
-          <button id="qcCancelBtn" class="button secondary">Cancel</button>
+          <button id="qcStartBtn" class="button" data-i18n="sidebar.qc.start">
+            Start Quick Connect
+          </button>
+          <button id="qcCancelBtn" class="button secondary" data-i18n="sidebar.cancel">
+            Cancel
+          </button>
         </div>
       </div>
 
       <!-- Main Content Tabs -->
       <div id="mainContent" style="display: none">
         <div class="tab-nav">
-          <button class="tab-button active" data-tab="home">Home</button>
-          <button class="tab-button" data-tab="movies">Movies</button>
-          <button class="tab-button" data-tab="series">Series</button>
-          <button class="tab-button" data-tab="music">Music</button>
-          <button class="tab-button" data-tab="search">Search</button>
+          <button class="tab-button active" data-tab="home" data-i18n="sidebar.tab.home">
+            Home
+          </button>
+          <button class="tab-button" data-tab="movies" data-i18n="sidebar.tab.movies">
+            Movies
+          </button>
+          <button class="tab-button" data-tab="series" data-i18n="sidebar.tab.series">
+            Series
+          </button>
+          <button class="tab-button" data-tab="music" data-i18n="sidebar.tab.music">Music</button>
+          <button class="tab-button" data-tab="search" data-i18n="sidebar.tab.search">
+            Search
+          </button>
         </div>
 
         <!-- Home Tab -->
         <div id="homeTab" class="tab-content active">
           <div class="media-section">
-            <div class="section-title">Continue Watching</div>
+            <div class="section-title" data-i18n="sidebar.home.continueWatching">
+              Continue Watching
+            </div>
             <div id="continueWatchingList" class="media-list">
-              <div class="loading">Loading...</div>
+              <div class="loading" data-i18n="sidebar.loading">Loading...</div>
             </div>
           </div>
           <div class="media-section" style="margin-top: 12px">
-            <div class="section-title">Up Next</div>
+            <div class="section-title" data-i18n="sidebar.home.upNext">Up Next</div>
             <div id="nextUpList" class="media-list">
-              <div class="loading">Loading...</div>
+              <div class="loading" data-i18n="sidebar.loading">Loading...</div>
             </div>
           </div>
           <div class="media-section" style="margin-top: 12px">
-            <div class="section-title">Recently Added</div>
+            <div class="section-title" data-i18n="sidebar.home.recentlyAdded">Recently Added</div>
             <div id="recentList" class="media-list">
-              <div class="loading">Loading...</div>
+              <div class="loading" data-i18n="sidebar.loading">Loading...</div>
             </div>
           </div>
         </div>
@@ -134,53 +197,75 @@
               class="section-title"
               style="display: flex; justify-content: space-between; align-items: center"
             >
-              <span>Movies</span>
+              <span data-i18n="sidebar.tab.movies">Movies</span>
               <button
                 id="moviesFilterBtn"
                 class="button secondary"
                 style="padding: 4px 8px; font-size: 10px"
+                data-i18n="sidebar.filter.button"
               >
                 Filter/Sort
               </button>
             </div>
             <div id="moviesFilterPanel" class="filter-panel" style="display: none">
               <div class="input-group filter-group">
-                <label class="input-label">Sort By</label>
+                <label class="input-label" data-i18n="sidebar.filter.sortBy">Sort By</label>
                 <div class="select-container">
                   <select id="moviesSortSelect" class="server-select">
-                    <option value="SortName,Ascending" selected>A-Z</option>
-                    <option value="SortName,Descending">Z-A</option>
-                    <option value="DateCreated,Descending">Date Added (Newest)</option>
-                    <option value="DateCreated,Ascending">Date Added (Oldest)</option>
-                    <option value="PremiereDate,Descending">Release Date (Newest)</option>
-                    <option value="CommunityRating,Descending">Rating (Highest)</option>
+                    <option value="SortName,Ascending" selected data-i18n="sidebar.sort.nameAsc">
+                      A-Z
+                    </option>
+                    <option value="SortName,Descending" data-i18n="sidebar.sort.nameDesc">
+                      Z-A
+                    </option>
+                    <option value="DateCreated,Descending" data-i18n="sidebar.sort.addedNewest">
+                      Date Added (Newest)
+                    </option>
+                    <option value="DateCreated,Ascending" data-i18n="sidebar.sort.addedOldest">
+                      Date Added (Oldest)
+                    </option>
+                    <option value="PremiereDate,Descending" data-i18n="sidebar.sort.releaseNewest">
+                      Release Date (Newest)
+                    </option>
+                    <option
+                      value="CommunityRating,Descending"
+                      data-i18n="sidebar.sort.ratingHighest"
+                    >
+                      Rating (Highest)
+                    </option>
                   </select>
                   <span class="select-arrow">&#9662;</span>
                 </div>
               </div>
               <div class="input-group filter-group">
-                <label class="input-label">Filter</label>
+                <label class="input-label" data-i18n="sidebar.filter.filter">Filter</label>
                 <div class="select-container">
                   <select id="moviesFilterSelect" class="server-select">
-                    <option value="all" selected>All</option>
-                    <option value="unwatched">Unwatched</option>
-                    <option value="favorites">Favorites</option>
+                    <option value="all" selected data-i18n="sidebar.filter.all">All</option>
+                    <option value="unwatched" data-i18n="sidebar.filter.unwatched">
+                      Unwatched
+                    </option>
+                    <option value="favorites" data-i18n="sidebar.filter.favorites">
+                      Favorites
+                    </option>
                   </select>
                   <span class="select-arrow">&#9662;</span>
                 </div>
               </div>
               <div class="input-group filter-group">
-                <label class="input-label">Genre</label>
+                <label class="input-label" data-i18n="sidebar.filter.genre">Genre</label>
                 <div class="select-container">
                   <select id="moviesGenreSelect" class="server-select">
-                    <option value="all" selected>All Genres</option>
+                    <option value="all" selected data-i18n="sidebar.filter.allGenres">
+                      All Genres
+                    </option>
                   </select>
                   <span class="select-arrow">&#9662;</span>
                 </div>
               </div>
             </div>
             <div id="moviesList" class="media-list">
-              <div class="loading">Loading movies...</div>
+              <div class="loading" data-i18n="sidebar.movies.loading">Loading movies...</div>
             </div>
           </div>
         </div>
@@ -192,53 +277,75 @@
               class="section-title"
               style="display: flex; justify-content: space-between; align-items: center"
             >
-              <span>Series</span>
+              <span data-i18n="sidebar.tab.series">Series</span>
               <button
                 id="seriesFilterBtn"
                 class="button secondary"
                 style="padding: 4px 8px; font-size: 10px"
+                data-i18n="sidebar.filter.button"
               >
                 Filter/Sort
               </button>
             </div>
             <div id="seriesFilterPanel" class="filter-panel" style="display: none">
               <div class="input-group filter-group">
-                <label class="input-label">Sort By</label>
+                <label class="input-label" data-i18n="sidebar.filter.sortBy">Sort By</label>
                 <div class="select-container">
                   <select id="seriesSortSelect" class="server-select">
-                    <option value="SortName,Ascending" selected>A-Z</option>
-                    <option value="SortName,Descending">Z-A</option>
-                    <option value="DateCreated,Descending">Date Added (Newest)</option>
-                    <option value="DateCreated,Ascending">Date Added (Oldest)</option>
-                    <option value="PremiereDate,Descending">Release Date (Newest)</option>
-                    <option value="CommunityRating,Descending">Rating (Highest)</option>
+                    <option value="SortName,Ascending" selected data-i18n="sidebar.sort.nameAsc">
+                      A-Z
+                    </option>
+                    <option value="SortName,Descending" data-i18n="sidebar.sort.nameDesc">
+                      Z-A
+                    </option>
+                    <option value="DateCreated,Descending" data-i18n="sidebar.sort.addedNewest">
+                      Date Added (Newest)
+                    </option>
+                    <option value="DateCreated,Ascending" data-i18n="sidebar.sort.addedOldest">
+                      Date Added (Oldest)
+                    </option>
+                    <option value="PremiereDate,Descending" data-i18n="sidebar.sort.releaseNewest">
+                      Release Date (Newest)
+                    </option>
+                    <option
+                      value="CommunityRating,Descending"
+                      data-i18n="sidebar.sort.ratingHighest"
+                    >
+                      Rating (Highest)
+                    </option>
                   </select>
                   <span class="select-arrow">&#9662;</span>
                 </div>
               </div>
               <div class="input-group filter-group">
-                <label class="input-label">Filter</label>
+                <label class="input-label" data-i18n="sidebar.filter.filter">Filter</label>
                 <div class="select-container">
                   <select id="seriesFilterSelect" class="server-select">
-                    <option value="all" selected>All</option>
-                    <option value="unwatched">Unwatched</option>
-                    <option value="favorites">Favorites</option>
+                    <option value="all" selected data-i18n="sidebar.filter.all">All</option>
+                    <option value="unwatched" data-i18n="sidebar.filter.unwatched">
+                      Unwatched
+                    </option>
+                    <option value="favorites" data-i18n="sidebar.filter.favorites">
+                      Favorites
+                    </option>
                   </select>
                   <span class="select-arrow">&#9662;</span>
                 </div>
               </div>
               <div class="input-group filter-group">
-                <label class="input-label">Genre</label>
+                <label class="input-label" data-i18n="sidebar.filter.genre">Genre</label>
                 <div class="select-container">
                   <select id="seriesGenreSelect" class="server-select">
-                    <option value="all" selected>All Genres</option>
+                    <option value="all" selected data-i18n="sidebar.filter.allGenres">
+                      All Genres
+                    </option>
                   </select>
                   <span class="select-arrow">&#9662;</span>
                 </div>
               </div>
             </div>
             <div id="seriesList" class="media-list">
-              <div class="loading">Loading series...</div>
+              <div class="loading" data-i18n="sidebar.series.loading">Loading series...</div>
             </div>
           </div>
         </div>
@@ -250,53 +357,71 @@
               class="section-title"
               style="display: flex; justify-content: space-between; align-items: center"
             >
-              <span>Music</span>
+              <span data-i18n="sidebar.tab.music">Music</span>
               <button
                 id="musicFilterBtn"
                 class="button secondary"
                 style="padding: 4px 8px; font-size: 10px"
+                data-i18n="sidebar.filter.button"
               >
                 Filter/Sort
               </button>
             </div>
             <div id="musicFilterPanel" class="filter-panel" style="display: none">
               <div class="input-group filter-group">
-                <label class="input-label">View</label>
+                <label class="input-label" data-i18n="sidebar.music.view">View</label>
                 <div class="select-container">
                   <select id="musicViewSelect" class="server-select">
-                    <option value="albums" selected>Albums</option>
-                    <option value="artists">Artists</option>
-                    <option value="songs">Songs</option>
+                    <option value="albums" selected data-i18n="sidebar.music.albums">Albums</option>
+                    <option value="artists" data-i18n="sidebar.music.artists">Artists</option>
+                    <option value="songs" data-i18n="sidebar.music.songs">Songs</option>
                   </select>
                   <span class="select-arrow">&#9662;</span>
                 </div>
               </div>
               <div class="input-group filter-group">
-                <label class="input-label">Sort By</label>
+                <label class="input-label" data-i18n="sidebar.filter.sortBy">Sort By</label>
                 <div class="select-container">
                   <select id="musicSortSelect" class="server-select">
-                    <option value="SortName,Ascending" selected>A-Z</option>
-                    <option value="SortName,Descending">Z-A</option>
-                    <option value="DateCreated,Descending">Date Added (Newest)</option>
-                    <option value="DateCreated,Ascending">Date Added (Oldest)</option>
-                    <option value="PremiereDate,Descending">Release Date (Newest)</option>
-                    <option value="CommunityRating,Descending">Rating (Highest)</option>
+                    <option value="SortName,Ascending" selected data-i18n="sidebar.sort.nameAsc">
+                      A-Z
+                    </option>
+                    <option value="SortName,Descending" data-i18n="sidebar.sort.nameDesc">
+                      Z-A
+                    </option>
+                    <option value="DateCreated,Descending" data-i18n="sidebar.sort.addedNewest">
+                      Date Added (Newest)
+                    </option>
+                    <option value="DateCreated,Ascending" data-i18n="sidebar.sort.addedOldest">
+                      Date Added (Oldest)
+                    </option>
+                    <option value="PremiereDate,Descending" data-i18n="sidebar.sort.releaseNewest">
+                      Release Date (Newest)
+                    </option>
+                    <option
+                      value="CommunityRating,Descending"
+                      data-i18n="sidebar.sort.ratingHighest"
+                    >
+                      Rating (Highest)
+                    </option>
                   </select>
                   <span class="select-arrow">&#9662;</span>
                 </div>
               </div>
               <div class="input-group filter-group">
-                <label class="input-label">Genre</label>
+                <label class="input-label" data-i18n="sidebar.filter.genre">Genre</label>
                 <div class="select-container">
                   <select id="musicGenreSelect" class="server-select">
-                    <option value="all" selected>All Genres</option>
+                    <option value="all" selected data-i18n="sidebar.filter.allGenres">
+                      All Genres
+                    </option>
                   </select>
                   <span class="select-arrow">&#9662;</span>
                 </div>
               </div>
             </div>
             <div id="musicList" class="media-list">
-              <div class="loading">Loading music...</div>
+              <div class="loading" data-i18n="sidebar.music.loading">Loading music...</div>
             </div>
           </div>
         </div>
@@ -304,31 +429,35 @@
         <!-- Search Tab -->
         <div id="searchTab" class="tab-content">
           <div class="search-section">
-            <div class="section-title">Search</div>
+            <div class="section-title" data-i18n="sidebar.tab.search">Search</div>
             <input
               type="text"
               id="searchInput"
               class="text-input search-input"
               placeholder="Search for movies, shows..."
+              data-i18n-placeholder="sidebar.search.placeholder"
             />
             <div class="search-type-filters">
               <button class="search-type-chip active" data-type="Movie">
-                <span class="chip-icon">🎬</span> Movies
+                <span class="chip-icon">🎬</span> <span data-i18n="sidebar.tab.movies">Movies</span>
               </button>
               <button class="search-type-chip active" data-type="Series">
-                <span class="chip-icon">📺</span> Series
+                <span class="chip-icon">📺</span> <span data-i18n="sidebar.tab.series">Series</span>
               </button>
               <button class="search-type-chip active" data-type="MusicAlbum">
-                <span class="chip-icon">💿</span> Albums
+                <span class="chip-icon">💿</span>
+                <span data-i18n="sidebar.music.albums">Albums</span>
               </button>
               <button class="search-type-chip active" data-type="Audio">
-                <span class="chip-icon">🎵</span> Songs
+                <span class="chip-icon">🎵</span> <span data-i18n="sidebar.music.songs">Songs</span>
               </button>
             </div>
           </div>
           <div class="media-section">
             <div id="searchResults" class="media-list">
-              <div class="empty-state">Enter a search term above</div>
+              <div class="empty-state" data-i18n="sidebar.search.prompt">
+                Enter a search term above
+              </div>
             </div>
           </div>
         </div>
@@ -336,43 +465,78 @@
 
       <!-- Album Track Selection -->
       <div id="albumTracksSection" class="episode-section">
-        <div class="section-title" id="albumTracksTitle">Album Tracks</div>
+        <div class="section-title" id="albumTracksTitle" data-i18n="sidebar.music.albumTracks">
+          Album Tracks
+        </div>
         <div id="albumTracksList" class="episode-list">
-          <div class="loading">Loading tracks...</div>
+          <div class="loading" data-i18n="sidebar.music.loadingTracks">Loading tracks...</div>
         </div>
         <div style="display: flex; gap: 8px; margin-top: 8px">
-          <button id="playAllTracksBtn" class="button" disabled>Play All</button>
-          <button id="openAlbumInJellyfinBtn" class="button secondary" disabled>
+          <button id="playAllTracksBtn" class="button" disabled data-i18n="sidebar.action.playAll">
+            Play All
+          </button>
+          <button
+            id="openAlbumInJellyfinBtn"
+            class="button secondary"
+            disabled
+            data-i18n="sidebar.action.openInJellyfin"
+          >
             Open in Jellyfin
           </button>
         </div>
-        <button id="cancelAlbumTracksBtn" class="button secondary" style="margin-top: 8px">
+        <button
+          id="cancelAlbumTracksBtn"
+          class="button secondary"
+          style="margin-top: 8px"
+          data-i18n="sidebar.back"
+        >
           Back
         </button>
       </div>
 
       <!-- Episode Selection -->
       <div id="episodeSection" class="episode-section">
-        <div class="section-title">Select Episode</div>
+        <div class="section-title" data-i18n="sidebar.episodes.title">Select Episode</div>
         <div class="input-group">
-          <label class="input-label">Season</label>
+          <label class="input-label" data-i18n="sidebar.episodes.seasonLabel">Season</label>
           <div class="select-container">
             <select id="seasonSelect" class="server-select season-select">
-              <option value="">Loading seasons...</option>
+              <option value="" data-i18n="sidebar.episodes.loadingSeasons">
+                Loading seasons...
+              </option>
             </select>
             <span class="select-arrow">&#9662;</span>
           </div>
         </div>
         <div id="episodeList" class="episode-list">
-          <div class="loading">Select a season</div>
+          <div class="loading" data-i18n="sidebar.episodes.selectSeason">Select a season</div>
         </div>
         <div style="display: flex; gap: 8px; margin-top: 8px">
-          <button id="playEpisodeBtn" class="button" disabled>Play Episode</button>
-          <button id="openEpisodeInJellyfinBtn" class="button secondary" disabled>
+          <button
+            id="playEpisodeBtn"
+            class="button"
+            disabled
+            data-i18n="sidebar.action.playEpisode"
+          >
+            Play Episode
+          </button>
+          <button
+            id="openEpisodeInJellyfinBtn"
+            class="button secondary"
+            disabled
+            data-i18n="sidebar.action.openInJellyfin"
+          >
             Open in Jellyfin
           </button>
         </div>
-        <button id="cancelEpisodeBtn" class="button secondary" style="margin-top: 8px">Back</button>
+        <button
+          id="cancelEpisodeBtn"
+          class="button secondary"
+          style="margin-top: 8px"
+          data-i18n="sidebar.back"
+        >
+          Back
+        </button>
       </div>
     </div>
 

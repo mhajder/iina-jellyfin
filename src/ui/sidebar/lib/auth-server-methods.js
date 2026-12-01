@@ -1,4 +1,7 @@
-window.createSidebarAuthServerMethods = function createSidebarAuthServerMethods(debugLog) {
+window.createSidebarAuthServerMethods = function createSidebarAuthServerMethods(
+  debugLog,
+  t = (key) => key
+) {
   // How long a server URL typed without a scheme may take to answer over HTTPS
   const HTTPS_PROBE_TIMEOUT_MS = 5000;
 
@@ -8,9 +11,11 @@ window.createSidebarAuthServerMethods = function createSidebarAuthServerMethods(
   // elsewhere) means nothing to the user, so name the likely cause instead.
   function describeAuthError(error) {
     if (error && error.status === 0) {
-      return 'Network error - check server URL and connectivity';
+      return t('sidebar.error.network');
     }
-    return `Authentication failed: ${(error && error.message) || 'Unknown error'}`;
+    return t('sidebar.error.authFailedReason', {
+      reason: (error && error.message) || t('sidebar.error.unknown'),
+    });
   }
 
   return {
@@ -133,7 +138,7 @@ window.createSidebarAuthServerMethods = function createSidebarAuthServerMethods(
           <div class="saved-server-url">${this.escapeHtml(server.serverUrl)}</div>
           ${server.username ? `<div class="saved-server-user">${this.escapeHtml(server.username)}</div>` : ''}
         </div>
-        <button class="server-remove-btn" data-server-id="${server.id}" title="Remove">✕</button>
+        <button class="server-remove-btn" data-server-id="${server.id}" title="${this.escapeHtml(t('sidebar.server.remove'))}">✕</button>
       </div>
     `
         )
@@ -188,7 +193,10 @@ window.createSidebarAuthServerMethods = function createSidebarAuthServerMethods(
           this.requestSwitch(stayId);
         }
         this.updateServerStatus(
-          `Connected to ${this.currentServer.name} as ${this.currentUser.Name}`,
+          t('sidebar.status.connectedTo', {
+            server: this.currentServer.name,
+            user: this.currentUser.Name,
+          }),
           'connected'
         );
       } else {
@@ -291,7 +299,7 @@ window.createSidebarAuthServerMethods = function createSidebarAuthServerMethods(
 
       try {
         debugLog('Connecting to server: ' + serverData.serverUrl);
-        this.updateServerStatus('Connecting...', 'connecting');
+        this.updateServerStatus(t('sidebar.status.connecting'), 'connecting');
 
         const response = await this.getHttpClient().get(`${serverData.serverUrl}/System/Info`, {
           headers: {
@@ -343,7 +351,10 @@ window.createSidebarAuthServerMethods = function createSidebarAuthServerMethods(
             this.showMainContent();
             this.showLogoutButton();
             this.updateServerStatus(
-              `Connected to ${this.currentServer.name} as ${this.currentUser.Name}`,
+              t('sidebar.status.connectedTo', {
+                server: this.currentServer.name,
+                user: this.currentUser.Name,
+              }),
               'connected'
             );
             this.loadHomeTab();
@@ -355,20 +366,22 @@ window.createSidebarAuthServerMethods = function createSidebarAuthServerMethods(
         // server error, a proxy page) says nothing about the session.
         if (failedStatus === 401 || failedStatus === 403) {
           debugLog('Token invalid for server, prompting re-login');
-          this.reportConnectFailure(serverData, 'Session expired - please login again', ownSwitch);
+          this.reportConnectFailure(serverData, t('sidebar.status.sessionExpired'), ownSwitch);
           this.showLoginFormWithServer(serverData.serverUrl);
         } else {
           debugLog(`Connection failed with status ${failedStatus}`);
           this.reportConnectFailure(
             serverData,
-            `Connection failed - server returned ${failedStatus === 200 ? 'no data' : failedStatus}`,
+            failedStatus === 200
+              ? t('sidebar.status.connectionNoData')
+              : t('sidebar.status.connectionStatus', { status: failedStatus }),
             ownSwitch
           );
         }
       } catch (error) {
         if (isStale()) return;
         debugLog('Connection failed: ' + error.message);
-        this.reportConnectFailure(serverData, 'Connection failed - check server', ownSwitch);
+        this.reportConnectFailure(serverData, t('sidebar.status.connectionFailed'), ownSwitch);
       } finally {
         if (requestId === this.connectRequestCounter) {
           this.connectingServerId = null;
@@ -397,7 +410,10 @@ window.createSidebarAuthServerMethods = function createSidebarAuthServerMethods(
         this.requestSwitch(stayId);
         this.renderServerList();
       }
-      this.updateServerStatus(`${message} (still connected to ${stay.name})`, 'error');
+      this.updateServerStatus(
+        t('sidebar.status.stillConnected', { message, server: stay.name }),
+        'error'
+      );
     },
 
     /** Drop everything shown for the previous server or session. */
@@ -562,7 +578,7 @@ window.createSidebarAuthServerMethods = function createSidebarAuthServerMethods(
       this.currentUser = null;
       this.currentServer = null;
       this.activeServerId = null;
-      this.updateServerStatus('Not connected', '');
+      this.updateServerStatus(t('sidebar.status.notConnected'), '');
       this.clearAllMediaContent();
       this.hideMainContent();
       this.showConnectButton();
@@ -641,7 +657,7 @@ window.createSidebarAuthServerMethods = function createSidebarAuthServerMethods(
       errorEl.textContent = '';
 
       if (!serverUrl) {
-        errorEl.textContent = 'Please enter a server URL';
+        errorEl.textContent = t('sidebar.error.enterServerUrl');
         return;
       }
 
@@ -655,7 +671,7 @@ window.createSidebarAuthServerMethods = function createSidebarAuthServerMethods(
       const startBtn = document.getElementById('qcStartBtn');
       this.qcStarting = true;
       startBtn.disabled = true;
-      startBtn.textContent = 'Checking...';
+      startBtn.textContent = t('sidebar.qc.checking');
 
       let normalizedUrl;
       try {
@@ -663,7 +679,7 @@ window.createSidebarAuthServerMethods = function createSidebarAuthServerMethods(
       } catch (error) {
         errorEl.textContent = error.message;
         startBtn.disabled = false;
-        startBtn.textContent = 'Start Quick Connect';
+        startBtn.textContent = t('sidebar.qc.start');
         this.qcStarting = false;
         return;
       }
@@ -678,10 +694,9 @@ window.createSidebarAuthServerMethods = function createSidebarAuthServerMethods(
         });
 
         if (enabledResponse.data !== true && enabledResponse.data !== 'true') {
-          errorEl.textContent =
-            'Quick Connect is not enabled on this server. Ask your server administrator to enable it, or use password login.';
+          errorEl.textContent = t('sidebar.qc.notEnabled');
           startBtn.disabled = false;
-          startBtn.textContent = 'Start Quick Connect';
+          startBtn.textContent = t('sidebar.qc.start');
           return;
         }
 
@@ -703,9 +718,9 @@ window.createSidebarAuthServerMethods = function createSidebarAuthServerMethods(
           !initiateResponse.data.Secret ||
           !initiateResponse.data.Code
         ) {
-          errorEl.textContent = 'Failed to initiate Quick Connect. Please try again.';
+          errorEl.textContent = t('sidebar.qc.initiateFailed');
           startBtn.disabled = false;
-          startBtn.textContent = 'Start Quick Connect';
+          startBtn.textContent = t('sidebar.qc.start');
           return;
         }
 
@@ -721,9 +736,9 @@ window.createSidebarAuthServerMethods = function createSidebarAuthServerMethods(
         this.pollQuickConnect();
       } catch (error) {
         debugLog('Quick Connect error: ' + error.message);
-        errorEl.textContent = 'Failed to start Quick Connect. Check your server URL.';
+        errorEl.textContent = t('sidebar.qc.startFailed');
         startBtn.disabled = false;
-        startBtn.textContent = 'Start Quick Connect';
+        startBtn.textContent = t('sidebar.qc.start');
       } finally {
         this.qcStarting = false;
       }
@@ -742,8 +757,7 @@ window.createSidebarAuthServerMethods = function createSidebarAuthServerMethods(
         attempts++;
         if (attempts > maxAttempts) {
           this.cancelQuickConnect();
-          document.getElementById('qcError').textContent =
-            'Quick Connect timed out. Please try again.';
+          document.getElementById('qcError').textContent = t('sidebar.qc.timedOut');
           return;
         }
 
@@ -774,7 +788,9 @@ window.createSidebarAuthServerMethods = function createSidebarAuthServerMethods(
             this.qcPollingInterval = null;
 
             const statusEl = document.getElementById('qcPollingStatus');
-            statusEl.innerHTML = '<span style="color: #4ade80;">Approved! Logging in...</span>';
+            statusEl.innerHTML = `<span style="color: #4ade80;">${this.escapeHtml(
+              t('sidebar.qc.approved')
+            )}</span>`;
 
             await this.authenticateWithQuickConnect();
           }
@@ -876,13 +892,15 @@ window.createSidebarAuthServerMethods = function createSidebarAuthServerMethods(
           this.hideLoginForm();
           this.showMainContent();
           this.showLogoutButton();
-          this.updateServerStatus(`Connected as ${user.Name}`, 'connected');
+          this.updateServerStatus(
+            t('sidebar.status.connectedAs', { user: user.Name }),
+            'connected'
+          );
           this.loadHomeTab();
 
           debugLog(`Quick Connect login successful as ${user.Name} on ${qcServerUrl}`);
         } else {
-          document.getElementById('qcError').textContent =
-            'Quick Connect authentication failed. Please try again.';
+          document.getElementById('qcError').textContent = t('sidebar.qc.authFailed');
           this.resetQuickConnectUI();
         }
       } catch (error) {
@@ -909,9 +927,13 @@ window.createSidebarAuthServerMethods = function createSidebarAuthServerMethods(
       const startBtn = document.getElementById('qcStartBtn');
       startBtn.style.display = 'block';
       startBtn.disabled = false;
-      startBtn.textContent = 'Start Quick Connect';
+      startBtn.textContent = t('sidebar.qc.start');
       const statusEl = document.getElementById('qcPollingStatus');
-      statusEl.innerHTML = '<span class="qc-spinner"></span><span>Waiting for approval...</span>';
+      // Also runs from init, before the strings arrive: data-i18n lets them
+      // replace the key shown until then.
+      statusEl.innerHTML = `<span class="qc-spinner"></span><span data-i18n="sidebar.qc.waiting">${this.escapeHtml(
+        t('sidebar.qc.waiting')
+      )}</span>`;
     },
 
     async login() {
@@ -924,7 +946,7 @@ window.createSidebarAuthServerMethods = function createSidebarAuthServerMethods(
       debugLog('Login inputs', { serverUrl, username, password: '[HIDDEN]' });
 
       if (!serverUrl || !username || !password) {
-        errorEl.textContent = 'Please fill in all fields';
+        errorEl.textContent = t('sidebar.error.fillAllFields');
         return;
       }
 
@@ -940,14 +962,14 @@ window.createSidebarAuthServerMethods = function createSidebarAuthServerMethods(
 
       try {
         document.getElementById('loginBtn').disabled = true;
-        document.getElementById('loginBtn').textContent = 'Logging in...';
+        document.getElementById('loginBtn').textContent = t('sidebar.login.loggingIn');
         errorEl.textContent = '';
 
         let normalizedUrl;
         try {
           normalizedUrl = await this.resolveServerUrl(serverUrl);
         } catch (error) {
-          errorEl.textContent = error.message || 'Invalid server URL';
+          errorEl.textContent = error.message || t('sidebar.error.invalidServerUrl');
           return;
         }
         debugLog('Normalized URL: ' + normalizedUrl);
@@ -991,30 +1013,33 @@ window.createSidebarAuthServerMethods = function createSidebarAuthServerMethods(
           this.hideLoginForm();
           this.showMainContent();
           this.showLogoutButton();
-          this.updateServerStatus(`Connected as ${authResult.user.Name}`, 'connected');
+          this.updateServerStatus(
+            t('sidebar.status.connectedAs', { user: authResult.user.Name }),
+            'connected'
+          );
           this.loadHomeTab();
         } else {
           debugLog('Authentication failed: ' + authResult.error);
-          errorEl.textContent = authResult.error || 'Login failed';
+          errorEl.textContent = authResult.error || t('sidebar.error.loginFailed');
         }
       } catch (error) {
         debugLog('Login error: ' + error);
-        errorEl.textContent = 'Connection failed. Please check your server URL.';
+        errorEl.textContent = t('sidebar.error.connectionFailed');
       } finally {
         this.loginInFlight = false;
         document.getElementById('loginBtn').disabled = false;
-        document.getElementById('loginBtn').textContent = 'Login';
+        document.getElementById('loginBtn').textContent = t('sidebar.login.submit');
       }
     },
 
     normalizeServerUrl(url) {
       if (!url || typeof url !== 'string') {
-        throw new Error('Invalid server URL');
+        throw new Error(t('sidebar.error.invalidServerUrl'));
       }
 
       let normalized = url.trim();
       if (!normalized) {
-        throw new Error('Server URL cannot be empty');
+        throw new Error(t('sidebar.error.emptyServerUrl'));
       }
 
       // The scheme is matched without case ("HTTPS://") and written in
@@ -1028,7 +1053,7 @@ window.createSidebarAuthServerMethods = function createSidebarAuthServerMethods(
 
       const urlPattern = /^https?:\/\/[^\s/$.?#].[^\s]*$/i;
       if (!urlPattern.test(normalized)) {
-        throw new Error('Invalid server URL format');
+        throw new Error(t('sidebar.error.invalidServerUrlFormat'));
       }
 
       return normalized.replace(/\/+$/, '');
@@ -1083,7 +1108,7 @@ window.createSidebarAuthServerMethods = function createSidebarAuthServerMethods(
         const authUrl = `${serverUrl}/Users/AuthenticateByName`;
 
         if (!username || !password) {
-          throw new Error('Username and password are required');
+          throw new Error(t('sidebar.error.credentialsRequired'));
         }
 
         const authData = {
@@ -1172,30 +1197,30 @@ window.createSidebarAuthServerMethods = function createSidebarAuthServerMethods(
         if (response.data && response.data.error) {
           return {
             success: false,
-            error: `Authentication failed: ${response.data.error}`,
+            error: t('sidebar.error.authFailedReason', { reason: response.data.error }),
           };
         }
         if (response.status === 401) {
           return {
             success: false,
-            error: 'Invalid username or password',
+            error: t('sidebar.error.invalidCredentials'),
           };
         }
         if (response.status === 403) {
           return {
             success: false,
-            error: 'Access forbidden - check user permissions',
+            error: t('sidebar.error.forbidden'),
           };
         }
         if (response.status === 404) {
           return {
             success: false,
-            error: 'Authentication endpoint not found - check server URL',
+            error: t('sidebar.error.authEndpointNotFound'),
           };
         }
         return {
           success: false,
-          error: `Authentication failed with status ${response.status}`,
+          error: t('sidebar.error.authFailedStatus', { status: response.status }),
         };
       } catch (error) {
         debugLog('Auth error details:', error);

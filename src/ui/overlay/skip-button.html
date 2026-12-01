@@ -78,6 +78,7 @@
 
         iina.onMessage('show', (data) => {
           skip.textContent = (data && data.label) || 'Skip';
+          cancel.textContent = (data && data.cancelLabel) || 'Cancel';
           cancel.hidden = !(data && data.cancel);
           controls.hidden = false;
           // Tells the plugin this show arrived, so it stops sending it again.

@@ -42,6 +42,20 @@ export default [
     },
   },
   {
+    // Locale files and the preferences/help page script: loaded by the plugin
+    // with require and by the pages with <script> tags.
+    files: ['src/i18n/**/*.js'],
+    languageOptions: {
+      sourceType: 'script',
+      globals: {
+        module: 'readonly',
+        window: 'readonly',
+        document: 'readonly',
+        navigator: 'readonly',
+      },
+    },
+  },
+  {
     // UI/sidebar files (browser environment)
     files: ['src/ui/**/*.js'],
     languageOptions: {
