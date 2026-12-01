@@ -189,6 +189,7 @@ class JellyfinSidebar {
     return {
       get: (url, options = {}) => this.fetchHttpRequest('GET', url, options),
       post: (url, options = {}) => this.fetchHttpRequest('POST', url, options),
+      delete: (url, options = {}) => this.fetchHttpRequest('DELETE', url, options),
     };
   }
 
@@ -437,6 +438,11 @@ class JellyfinSidebar {
       iina.onMessage('servers-updated', (data) => {
         debugLog('Received servers-updated: ' + JSON.stringify(data));
         this.handleServersList(data);
+      });
+
+      iina.onMessage('user-data-changed', (data) => {
+        debugLog('Received user-data-changed for ' + (data && data.itemId));
+        this.handleUserDataChanged(data);
       });
 
       iina.onMessage('server-switched', (data) => {

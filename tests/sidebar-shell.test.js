@@ -344,6 +344,7 @@ test('the sidebar listens for identity, session and server messages from the plu
     'session-available',
     'session-cleared',
     'session-data',
+    'user-data-changed',
   ]);
 });
 

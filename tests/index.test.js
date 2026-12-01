@@ -75,6 +75,8 @@ function loadPlugin({
   window,
   openResult = true,
   localizations,
+  // Answers POST and DELETE requests: (method, url) => response.
+  respondWrite = () => ({ statusCode: 204 }),
 } = {}) {
   const clock = { now: Date.now() };
   class TestDate extends Date {
@@ -115,6 +117,7 @@ function loadPlugin({
 
   const gets = [];
   const posts = [];
+  const deletes = [];
   const downloads = [];
   const http = {
     async download(url, path) {
@@ -126,7 +129,11 @@ function loadPlugin({
     },
     async post(url, options) {
       posts.push({ url, data: options.data });
-      return { statusCode: 204 };
+      return respondWrite('POST', url);
+    },
+    async delete(url) {
+      deletes.push(url);
+      return respondWrite('DELETE', url);
     },
   };
 
@@ -263,6 +270,7 @@ function loadPlugin({
     emit,
     servers: () => JSON.parse(store.get('jellyfin_servers') || '[]'),
     postsTo: (path) => posts.filter((post) => post.url.includes(path)),
+    deletes,
     loadSidebar: () => emit('iina.window-loaded'),
   };
 }
@@ -369,6 +377,216 @@ test('the sidebar gets its strings in the interface language with the client ide
   assert.equal(i18n.locale, 'pl');
   assert.equal(i18n.strings['sidebar.tab.movies'], PL['sidebar.tab.movies']);
   assert.ok(Object.keys(i18n.strings).every((key) => key.startsWith('sidebar.')));
+});
+
+// Watched and Favorite
+
+// Metadata with the given user data, for the item's own request only.
+const withUserData = (userData) => (url) => {
+  if (/\/Items\/[^/?]+\?/.test(url)) {
+    return { statusCode: 200, data: { Name: 'Movie', Type: 'Movie', UserData: userData } };
+  }
+  return defaultRespond(url);
+};
+
+async function playMovie(options) {
+  const plugin = loadPlugin(options);
+  plugin.emit('iina.file-loaded', videoUrl(MOVIE));
+  await flush();
+  return plugin;
+}
+
+const toggle = (plugin, title) => plugin.menuState.items.find((item) => item.title === title);
+
+test('the menu shows Watched and Favorite of the playing item, checked as on the server', async () => {
+  const plugin = await playMovie({ respond: withUserData({ Played: true, IsFavorite: false }) });
+
+  assert.equal(toggle(plugin, 'Watched').options.selected, true);
+  assert.equal(toggle(plugin, 'Favorite').options.selected, false);
+});
+
+test('a file that is not from Jellyfin gets no Watched or Favorite', async () => {
+  const plugin = await playMovie({ respond: withUserData({ Played: true, IsFavorite: true }) });
+
+  plugin.emit('iina.file-loaded', '/Users/me/Movies/local.mkv');
+  await flush();
+
+  assert.equal(toggle(plugin, 'Watched'), undefined);
+  assert.equal(toggle(plugin, 'Favorite'), undefined);
+});
+
+test('without user data (a key with no user) the menu leaves the toggles out', async () => {
+  const plugin = await playMovie({ respond: withUserData(undefined) });
+
+  assert.equal(toggle(plugin, 'Watched'), undefined);
+});
+
+test('Watched marks the item unwatched and back, with the URL api key', async () => {
+  const plugin = await playMovie({ respond: withUserData({ Played: true, IsFavorite: false }) });
+
+  toggle(plugin, 'Watched').action();
+  await flush();
+  assert.deepEqual(plugin.deletes, [`${SERVER}/UserPlayedItems/${MOVIE}?ApiKey=urlkey`]);
+  assert.equal(toggle(plugin, 'Watched').options.selected, false);
+  assert.deepEqual(plugin.osd.slice(-1), ['Marked as unwatched in Jellyfin']);
+
+  toggle(plugin, 'Watched').action();
+  await flush();
+  assert.equal(plugin.postsTo('/UserPlayedItems/').length, 1);
+  assert.equal(toggle(plugin, 'Watched').options.selected, true);
+  assert.deepEqual(plugin.osd.slice(-1), ['Marked as watched in Jellyfin']);
+});
+
+test('Favorite adds the item to the favorites and shows what the server answered', async () => {
+  const plugin = await playMovie({
+    respond: withUserData({ Played: false, IsFavorite: false }),
+    respondWrite: () => ({ statusCode: 200, data: { Played: false, IsFavorite: true } }),
+  });
+
+  toggle(plugin, 'Favorite').action();
+  await flush();
+
+  assert.deepEqual(
+    plugin.postsTo('/UserFavoriteItems/').map((post) => post.url),
+    [`${SERVER}/UserFavoriteItems/${MOVIE}?ApiKey=urlkey`]
+  );
+  assert.equal(toggle(plugin, 'Favorite').options.selected, true);
+  assert.ok(plugin.menuState.forceUpdates > 0);
+  assert.deepEqual(plugin.osd.slice(-1), ['Added to favorites in Jellyfin']);
+});
+
+test('a failed toggle says so and leaves the checkmark', async () => {
+  const plugin = await playMovie({
+    respond: withUserData({ Played: false, IsFavorite: false }),
+    respondWrite: () => ({ statusCode: 401 }),
+  });
+
+  toggle(plugin, 'Favorite').action();
+  await flush();
+
+  assert.equal(toggle(plugin, 'Favorite').options.selected, false);
+  assert.deepEqual(plugin.osd.slice(-1), ['Could not update Jellyfin']);
+});
+
+test('connected-account mode toggles in the signed-in account', async () => {
+  const plugin = await playMovie({
+    prefs: { use_connected_account: true, ...withServers([signedInServer()]) },
+    respond: withUserData({ Played: false, IsFavorite: false }),
+  });
+
+  assert.ok(plugin.gets.some((url) => url.includes(`/Items/${MOVIE}?ApiKey=accounttoken`)));
+  toggle(plugin, 'Favorite').action();
+  await flush();
+
+  assert.deepEqual(
+    plugin.postsTo('/UserFavoriteItems/').map((post) => post.url),
+    [`${SERVER}/UserFavoriteItems/${MOVIE}?ApiKey=accounttoken`]
+  );
+});
+
+test('a change from the menu is sent to both browser views with its account', async () => {
+  const plugin = await playMovie({
+    prefs: { auto_login_enabled: true },
+    respond: withUserData({ Played: false, IsFavorite: false }),
+  });
+
+  toggle(plugin, 'Favorite').action();
+  await flush();
+
+  for (const view of [plugin.sidebar, plugin.standaloneWindow]) {
+    const sent = view.posted.filter((message) => message.name === 'user-data-changed');
+    // Built inside the plugin's vm context: compare a plain copy.
+    assert.deepEqual(JSON.parse(JSON.stringify(sent.map((message) => message.data))), [
+      {
+        itemId: MOVIE,
+        serverUrl: SERVER,
+        accessToken: 'urlkey',
+        // Only the flag that changed: Watched was read at load and may be stale.
+        favorite: true,
+      },
+    ]);
+  }
+});
+
+test('a browser change to an item not playing is passed on to both browser views', async () => {
+  const plugin = await playMovie({
+    prefs: withServers([signedInServer()]),
+    respond: withUserData({ Played: false, IsFavorite: false }),
+  });
+  plugin.loadSidebar();
+
+  plugin.sidebar.handlers['user-data-changed']({
+    itemId: OTHER,
+    serverUrl: SERVER,
+    accessToken: 'accounttoken',
+    played: true,
+  });
+
+  for (const view of [plugin.sidebar, plugin.standaloneWindow]) {
+    const sent = view.posted.filter((message) => message.name === 'user-data-changed');
+    assert.deepEqual(JSON.parse(JSON.stringify(sent.map((message) => message.data))), [
+      { itemId: OTHER, serverUrl: SERVER, accessToken: 'accounttoken', played: true },
+    ]);
+  }
+});
+
+test('the URL api key is not sent to the browser views when auto-login is off', async () => {
+  const plugin = await playMovie({
+    prefs: { auto_login_enabled: false },
+    respond: withUserData({ Played: false, IsFavorite: false }),
+  });
+
+  toggle(plugin, 'Favorite').action();
+  await flush();
+
+  assert.equal(toggle(plugin, 'Favorite').options.selected, true);
+  for (const view of [plugin.sidebar, plugin.standaloneWindow]) {
+    assert.deepEqual(
+      view.posted.filter((message) => message.name === 'user-data-changed'),
+      []
+    );
+  }
+});
+
+test('a change in the browser updates the menu for the playing item only', async () => {
+  const plugin = await playMovie({ respond: withUserData({ Played: false, IsFavorite: false }) });
+  plugin.loadSidebar();
+  const changed = plugin.sidebar.handlers['user-data-changed'];
+
+  changed({ itemId: OTHER, serverUrl: SERVER, accessToken: 'urlkey', favorite: true });
+  assert.equal(toggle(plugin, 'Favorite').options.selected, false);
+
+  // Ids compare without case or dashes, as everywhere else.
+  changed({
+    itemId: MOVIE.toUpperCase(),
+    serverUrl: SERVER,
+    accessToken: 'urlkey',
+    favorite: true,
+  });
+  assert.equal(toggle(plugin, 'Favorite').options.selected, true);
+
+  changed({
+    itemId: MOVIE,
+    serverUrl: 'https://other.example',
+    accessToken: 'urlkey',
+    played: true,
+  });
+  assert.equal(toggle(plugin, 'Watched').options.selected, false);
+
+  // Another account on the same server: its Watched is not this one's.
+  changed({ itemId: MOVIE, serverUrl: SERVER, accessToken: 'othertoken', played: true });
+  assert.equal(toggle(plugin, 'Watched').options.selected, false);
+});
+
+test('a second click on a toggle while its request is on the way is ignored', async () => {
+  const plugin = await playMovie({ respond: withUserData({ Played: false, IsFavorite: false }) });
+
+  toggle(plugin, 'Favorite').action();
+  toggle(plugin, 'Favorite').action();
+  await flush();
+
+  assert.equal(plugin.postsTo('/UserFavoriteItems/').length, 1);
+  assert.equal(toggle(plugin, 'Favorite').options.selected, true);
 });
 
 // Menu

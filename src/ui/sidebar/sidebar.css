@@ -550,6 +550,42 @@ body {
   transform: none;
 }
 
+/* Watched (✓) and Favorite (♥) toggles: as small as their symbol */
+.media-toggle-btn {
+  flex: 0 0 auto;
+  min-width: 22px;
+  font-size: 10px !important;
+  padding: 3px 6px !important;
+  border-radius: 3px;
+  color: var(--jf-text-muted);
+}
+
+.media-toggle-btn[aria-pressed='true'] {
+  color: var(--jf-accent);
+}
+
+.media-toggle-btn:disabled {
+  opacity: 0.5;
+}
+
+/* :hover too, or .button.secondary:hover hides it under the pointer that clicked */
+.media-toggle-btn.failed,
+.media-toggle-btn.failed:hover {
+  background: #b3261e;
+  color: var(--jf-text);
+}
+
+/* The toggles at the end of an episode row, after its runtime */
+.ep-toggles {
+  display: flex;
+  gap: 4px;
+  flex: 0 0 auto;
+}
+
+.ep-toggles:empty {
+  display: none;
+}
+
 /* Filter panel */
 .filter-panel {
   margin-bottom: 12px;

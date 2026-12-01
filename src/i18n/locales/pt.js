@@ -7,6 +7,8 @@
   'menu.setTitle': 'Definir título do Jellyfin',
   'menu.showBrowser': 'Mostrar navegador do Jellyfin',
   'menu.skipSegment': 'Saltar introdução/créditos',
+  'menu.watched': 'Visto',
+  'menu.favorite': 'Favorito',
   'menu.version': 'Versão do Jellyfin',
 
   'window.browserTitle': 'Navegador do Jellyfin',
@@ -39,6 +41,10 @@
   'osd.upNext': 'A seguir: {title}',
   'osd.resumingAt': 'A retomar em {time}',
   'osd.markedWatched': 'Marcado como visto no Jellyfin',
+  'osd.markedUnwatched': 'Marcado como não visto no Jellyfin',
+  'osd.addedFavorite': 'Adicionado aos favoritos no Jellyfin',
+  'osd.removedFavorite': 'Removido dos favoritos no Jellyfin',
+  'osd.userDataFailed': 'Não foi possível atualizar o Jellyfin',
   'osd.stillResuming': 'Ainda a retomar, tente novamente dentro de momentos',
 
   'segments.intro.label': 'Saltar introdução',
@@ -134,6 +140,7 @@
     'Endpoint de autenticação não encontrado - verifique o URL do servidor',
   'sidebar.error.loginFailed': 'Falha ao iniciar sessão',
   'sidebar.error.connectionFailed': 'Falha na ligação. Verifique o URL do servidor.',
+  'sidebar.error.userDataFailed': 'Não foi possível atualizar o Jellyfin – tente novamente',
 
   'sidebar.tab.home': 'Início',
   'sidebar.tab.movies': 'Filmes',
@@ -245,6 +252,10 @@
   'sidebar.action.viewTracks': 'Ver faixas',
   'sidebar.action.viewAlbums': 'Ver álbuns',
   'sidebar.action.openInJellyfin': 'Abrir no Jellyfin',
+  'sidebar.action.markWatched': 'Marcar como visto',
+  'sidebar.action.markUnwatched': 'Marcar como não visto',
+  'sidebar.action.addFavorite': 'Adicionar aos favoritos',
+  'sidebar.action.removeFavorite': 'Remover dos favoritos',
 
   'prefs.pageTitle': 'Preferências do plugin Jellyfin',
 

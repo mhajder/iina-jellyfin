@@ -10,6 +10,9 @@ function createPlaybackTrackingManager({
   secondsToTicks,
   ticksToSeconds,
   t = (key) => key,
+  // Told the item id and where it was marked ({ serverBase, apiKey }) once an
+  // item is marked watched, so the menu and the browser can follow.
+  onMarkedWatched = () => {},
   log,
 }) {
   let currentPlaybackSession = null;
@@ -359,6 +362,13 @@ function createPlaybackTrackingManager({
       }
 
       log(`Item marked as watched, status: ${response.statusCode}`);
+      if (response.statusCode === 200 || response.statusCode === 204) {
+        try {
+          onMarkedWatched(itemId, { serverBase, apiKey });
+        } catch (error) {
+          log(`Could not pass on the watched state: ${error.message}`);
+        }
+      }
 
       if (
         (response.statusCode === 200 || response.statusCode === 204) &&

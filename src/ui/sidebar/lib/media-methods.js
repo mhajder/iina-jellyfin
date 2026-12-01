@@ -2,6 +2,9 @@ window.createSidebarMediaMethods = function createSidebarMediaMethods(debugLog, 
   // Items per request in the paged lists (movies, series, music)
   const PAGE_SIZE = 50;
 
+  // How long a failed Watched or Favorite toggle stays red
+  const USER_DATA_FAILURE_MS = 2000;
+
   function escapeText(text) {
     return String(text)
       .replace(/&/g, '&amp;')
@@ -595,6 +598,168 @@ window.createSidebarMediaMethods = function createSidebarMediaMethods(debugLog, 
       return label === key ? type : label;
     },
 
+    /**
+     * Which of Watched ('played') and Favorite ('favorite') a card offers.
+     * Watching a whole series or album at once is ambiguous, so only what
+     * plays by itself gets Watched.
+     */
+    userDataKinds(item) {
+      return ['Movie', 'Episode', 'Video'].includes(item.Type)
+        ? ['played', 'favorite']
+        : ['favorite'];
+    },
+
+    userDataValue(item, kind) {
+      const field = kind === 'played' ? 'Played' : 'IsFavorite';
+      return Boolean(item.UserData && item.UserData[field]);
+    },
+
+    userDataTitle(kind, on) {
+      if (kind === 'played') {
+        return t(on ? 'sidebar.action.markUnwatched' : 'sidebar.action.markWatched');
+      }
+      return t(on ? 'sidebar.action.removeFavorite' : 'sidebar.action.addFavorite');
+    },
+
+    /**
+     * The ✓ and ♥ toggles of a card, pressed when set. None without user
+     * data (search hints carry none).
+     */
+    userDataTogglesHtml(item, kinds) {
+      if (!item.UserData) return '';
+      return kinds
+        .map((kind) => {
+          const on = this.userDataValue(item, kind);
+          return `<button class="button secondary media-toggle-btn" data-toggle="${kind}" aria-pressed="${on}" title="${this.escapeHtml(this.userDataTitle(kind, on))}">${kind === 'played' ? '✓' : '♥'}</button>`;
+        })
+        .join('');
+    },
+
+    bindUserDataToggles(itemEl, item) {
+      itemEl.querySelectorAll('.media-toggle-btn').forEach((button) => {
+        button.addEventListener('click', (e) => {
+          // The card itself plays or opens the item on a click.
+          e.stopPropagation();
+          this.toggleUserData(item, button.dataset.toggle, button);
+        });
+      });
+    },
+
+    /**
+     * Flip an item's Watched or Favorite state on the server, then show the
+     * server's answer and tell the plugin, whose menu shows it for the
+     * playing item.
+     */
+    async toggleUserData(item, kind, button) {
+      const server = this.currentServer;
+      if (!server || !this.currentUser || button.disabled) return;
+      const field = kind === 'played' ? 'Played' : 'IsFavorite';
+      const path = kind === 'played' ? 'UserPlayedItems' : 'UserFavoriteItems';
+      // The button, not the card's copy of the item: another card of the
+      // same item, or the plugin's menu, may have changed it since.
+      const wanted = button.getAttribute('aria-pressed') !== 'true';
+      const url = `${server.url}/${path}/${encodeURIComponent(item.Id)}?userId=${encodeURIComponent(this.currentUser.Id)}`;
+      const options = {
+        headers: { Authorization: this.buildAuthorizationHeader(server.accessToken) },
+      };
+
+      button.disabled = true;
+      try {
+        const client = this.getHttpClient();
+        const response = wanted
+          ? await client.post(url, options)
+          : await client.delete(url, options);
+        if (!response || response.status >= 400) {
+          throw new Error(`status ${response ? response.status : 'none'}`);
+        }
+        const data = response.data;
+        const confirmed =
+          data && typeof data === 'object' && typeof data[field] === 'boolean'
+            ? data[field]
+            : wanted;
+        item.UserData = { ...item.UserData, [field]: confirmed };
+        this.renderUserDataToggle(button, kind, confirmed);
+        this.showUserData(item.Id, { [kind]: confirmed });
+        if (typeof iina !== 'undefined' && iina.postMessage) {
+          iina.postMessage('user-data-changed', {
+            itemId: item.Id,
+            serverUrl: server.url,
+            // The plugin's menu only follows a change in its own account.
+            accessToken: server.accessToken,
+            [kind]: confirmed,
+          });
+        }
+      } catch (error) {
+        debugLog(`Could not change ${kind} of ${item.Id}: ${error.message}`);
+        this.flashUserDataFailure(button, kind);
+      } finally {
+        button.disabled = false;
+      }
+    },
+
+    /**
+     * A failed toggle flashes red for a moment, its tooltip saying why, then
+     * shows its unchanged state again.
+     */
+    flashUserDataFailure(button, kind) {
+      button.classList.add('failed');
+      button.title = t('sidebar.error.userDataFailed');
+      // A failure again within the flash restarts it, not cut short by the first.
+      clearTimeout(button.failureTimer);
+      button.failureTimer = setTimeout(() => {
+        button.failureTimer = null;
+        button.classList.remove('failed');
+        this.renderUserDataToggle(button, kind, button.getAttribute('aria-pressed') === 'true');
+      }, USER_DATA_FAILURE_MS);
+    },
+
+    renderUserDataToggle(button, kind, on) {
+      button.setAttribute('aria-pressed', String(on));
+      button.title = this.userDataTitle(kind, on);
+    },
+
+    /**
+     * Show a new Watched or Favorite state on every card of the item: it can
+     * be listed more than once (Continue Watching and Recently Added).
+     * `changes` holds `played` and/or `favorite`.
+     */
+    showUserData(itemId, changes) {
+      // Jellyfin writes ids as 32 lowercase hex digits; the plugin may have one
+      // with dashes or in upper case from a URL.
+      const ids = new Set([String(itemId), String(itemId).replace(/-/g, '').toLowerCase()]);
+      for (const id of ids) {
+        const quotedId = id.replace(/["\\]/g, '\\$&');
+        document.querySelectorAll(`[data-item-id="${quotedId}"]`).forEach((card) => {
+          card.querySelectorAll('.media-toggle-btn').forEach((button) => {
+            const value = changes[button.dataset.toggle];
+            if (typeof value === 'boolean') {
+              this.renderUserDataToggle(button, button.dataset.toggle, value);
+            }
+          });
+        });
+      }
+    },
+
+    /**
+     * Watched or Favorite changed in the plugin (its menu, or the mark at
+     * 95%). The cards follow when the browser is signed in to the same
+     * account on the same server.
+     */
+    handleUserDataChanged(data) {
+      const server = this.currentServer;
+      if (!data || !data.itemId || !server || data.accessToken !== server.accessToken) return;
+      // As the plugin compares servers: scheme, query, case and trailing
+      // slashes do not make another server.
+      const base = (url) =>
+        String(url || '')
+          .replace(/[?#].*$/, '')
+          .replace(/^https?:\/\//i, '')
+          .replace(/\/+$/, '')
+          .toLowerCase();
+      if (base(data.serverUrl) !== base(server.url)) return;
+      this.showUserData(data.itemId, { played: data.played, favorite: data.favorite });
+    },
+
     /** The main button of a list item: browse a series, open an album, or play. */
     selectActionLabel(type) {
       if (type === 'Series') return t('sidebar.action.browseEpisodes');
@@ -663,10 +828,12 @@ window.createSidebarMediaMethods = function createSidebarMediaMethods(debugLog, 
                     <button class="button secondary media-action-btn" data-action="open-jellyfin">
                         Jellyfin
                     </button>
+                    ${this.userDataTogglesHtml(item, this.userDataKinds(item))}
                 </div>
             </div>
             ${duration ? `<div class="list-duration">${duration}</div>` : ''}
         `;
+      this.bindUserDataToggles(itemEl, item);
 
       const actionButtons = itemEl.querySelectorAll('.media-action-btn');
       debugLog(`Adding event listeners to ${actionButtons.length} action buttons`);
@@ -784,7 +951,8 @@ window.createSidebarMediaMethods = function createSidebarMediaMethods(debugLog, 
       // The item is not always on screen (e.g. selected from search results)
       // Escaped so an id with a quote or backslash cannot break the selector.
       const quotedId = String(item.Id).replace(/["\\]/g, '\\$&');
-      const selectedEl = document.querySelector(`[data-item-id="${quotedId}"]`);
+      // Episode rows carry the id too; only a card is selected here.
+      const selectedEl = document.querySelector(`.media-item[data-item-id="${quotedId}"]`);
       if (selectedEl) {
         selectedEl.classList.add('selected');
       }
@@ -947,6 +1115,8 @@ window.createSidebarMediaMethods = function createSidebarMediaMethods(debugLog, 
 
             episodeEl.className = `episode-item ${!isAvailable ? 'unavailable' : ''}`;
             episodeEl.dataset.episodeId = episode.Id;
+            // Lets a Watched or Favorite change elsewhere find this row too.
+            episodeEl.dataset.itemId = episode.Id;
             episodeEl.dataset.available = isAvailable.toString();
 
             const episodeNum = episode.IndexNumber ?? '?';
@@ -981,7 +1151,10 @@ window.createSidebarMediaMethods = function createSidebarMediaMethods(debugLog, 
               <span class="ep-title">${this.escapeHtml(episodeNum)}. ${this.escapeHtml(title)}${availabilityIcon}</span>
             </div>
             ${duration ? `<span class="ep-duration">${duration}</span>` : ''}
+            <span class="ep-toggles">${this.userDataTogglesHtml(episode, ['played', 'favorite'])}</span>
           `;
+            // A virtual episode can be marked too, as in Jellyfin itself.
+            this.bindUserDataToggles(episodeEl, episode);
 
             if (isAvailable) {
               episodeEl.addEventListener('click', () => {
@@ -1338,10 +1511,12 @@ window.createSidebarMediaMethods = function createSidebarMediaMethods(debugLog, 
           <div class="media-actions">
             <button class="button media-action-btn" data-action="select">${this.escapeHtml(actionLabel)}</button>
             <button class="button secondary media-action-btn" data-action="open-jellyfin">Jellyfin</button>
+            ${this.userDataTogglesHtml(item, ['favorite'])}
           </div>
         </div>
         ${duration ? `<div class="list-duration">${duration}</div>` : ''}
       `;
+      this.bindUserDataToggles(itemEl, item);
 
       const actionButtons = itemEl.querySelectorAll('.media-action-btn');
       actionButtons.forEach((button) => {

@@ -23,6 +23,8 @@
     'Por predefinição, cada vídeo abre numa nova janela do IINA para poder continuar a navegar. Desative <strong>Abrir conteúdos numa nova janela do IINA</strong> para reproduzir na janela atual.',
   'help.browse.3':
     'Pode adicionar vários servidores e alternar entre eles no navegador. Terminar sessão remove esse servidor; precisará do URL e das credenciais para o voltar a adicionar.',
+  'help.browse.userData':
+    'Os botões ✓ e ♥ de um filme ou episódio marcam-no como visto ou não visto e adicionam-no aos favoritos ou removem-no deles. Séries, álbuns, artistas e músicas só têm ♥.',
   'help.playing.title': 'Durante a reprodução de um vídeo do Jellyfin',
   'help.playing.1': 'Cada uma destas funções pode ser desativada nas definições do plugin:',
   'help.playing.2':
@@ -46,6 +48,8 @@
     '<strong>Mostrar navegador do Jellyfin</strong> (<kbd>⌘⇧J</kbd>): abre o navegador.',
   'help.menu.5':
     '<strong>Saltar introdução/créditos</strong> (<kbd>⌘⇧K</kbd>): salta a introdução, resumo, créditos, antevisão ou anúncio em reprodução, também durante uma contagem decrescente de salto automático.',
+  'help.menu.userData':
+    '<strong>Visto</strong> e <strong>Favorito</strong>: assinalados quando o item em reprodução está visto ou é um favorito no Jellyfin. Clique para alterar, na mesma conta para onde vai o progresso da reprodução.',
   'help.menu.6':
     '<strong>Versão do Jellyfin</strong>: apenas para itens com várias versões no Jellyfin (por exemplo, 4K e 1080p). Muda de versão e mantém a sua posição.',
   'help.links.title': 'Abrir links do Jellyfin diretamente',
