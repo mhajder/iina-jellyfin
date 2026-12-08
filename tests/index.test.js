@@ -355,6 +355,7 @@ test('a language changed in the settings rebuilds the menu on the next file load
   await flush();
 
   assert.equal(plugin.menuState.items[0].title, PL['menu.downloadSubtitles']);
+  plugin.runTimers();
   assert.equal(plugin.menuState.forceUpdates, 1);
 });
 
@@ -451,8 +452,28 @@ test('Favorite adds the item to the favorites and shows what the server answered
     [`${SERVER}/UserFavoriteItems/${MOVIE}?ApiKey=urlkey`]
   );
   assert.equal(toggle(plugin, 'Favorite').options.selected, true);
+  plugin.runTimers();
   assert.ok(plugin.menuState.forceUpdates > 0);
   assert.deepEqual(plugin.osd.slice(-1), ['Added to favorites in Jellyfin']);
+});
+
+test('a menu rebuilt in a network callback is shown from a timer, once per tick', async () => {
+  // IINA settles requests on a background thread holding the JS lock, and
+  // forceUpdate() waits for the main thread there, which froze IINA (#164).
+  const plugin = await playMovie({ respond: withUserData({ Played: false, IsFavorite: false }) });
+  plugin.runTimers();
+  const before = plugin.menuState.forceUpdates;
+
+  toggle(plugin, 'Watched').action();
+  toggle(plugin, 'Favorite').action();
+  await flush();
+
+  assert.equal(toggle(plugin, 'Watched').options.selected, true);
+  assert.equal(toggle(plugin, 'Favorite').options.selected, true);
+  assert.equal(plugin.menuState.forceUpdates, before, 'not from inside the request callback');
+
+  plugin.runTimers();
+  assert.equal(plugin.menuState.forceUpdates, before + 1);
 });
 
 test('a failed toggle says so and leaves the checkmark', async () => {

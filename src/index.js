@@ -826,7 +826,26 @@ function buildMenu({ update = false } = {}) {
     menu.addItem(versionMenu);
   }
 
-  if (update) menu.forceUpdate();
+  if (update) scheduleMenuUpdate();
+}
+
+// Whether a menu refresh is waiting for the main thread.
+let menuUpdatePending = false;
+
+/**
+ * Show the rebuilt menu. IINA settles `iina.http` promises on a background
+ * thread that holds the plugin's JS lock, and forceUpdate() waits for the main
+ * thread, which can be waiting for that lock: IINA froze (issue #164). Timers
+ * run on the main thread, so the refresh waits for one; rebuilds in the same
+ * tick share it.
+ */
+function scheduleMenuUpdate() {
+  if (menuUpdatePending) return;
+  menuUpdatePending = true;
+  setTimeout(() => {
+    menuUpdatePending = false;
+    menu.forceUpdate();
+  }, 0);
 }
 
 buildMenu();
