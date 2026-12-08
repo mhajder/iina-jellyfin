@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.10.1](https://github.com/mhajder/iina-jellyfin/compare/v0.10.0...v0.10.1) (2026-12-08)
+
+
+### 🐛 Bug Fixes
+
+* **menu:** refresh the menu from a timer so IINA does not freeze ([365e665](https://github.com/mhajder/iina-jellyfin/commit/365e66539777f8c68e83a0e4c034cd40f24293b0)), closes [#164](https://github.com/mhajder/iina-jellyfin/issues/164)
+
+
+### 📦 Build
+
+* **deps:** bump minimatch from 11.0.8 to 11.0.10 ([#160](https://github.com/mhajder/iina-jellyfin/issues/160)) ([2b02ea1](https://github.com/mhajder/iina-jellyfin/commit/2b02ea19de8fe8fcb3ba0014a5a67d68b7244722))
+
+
+### 🧪 Tests
+
+* encode every "#" in the web link test ([378caed](https://github.com/mhajder/iina-jellyfin/commit/378caed48d2a739d318e71c3fd7e6b7a8718b4be))
+
 ## [0.10.0](https://github.com/mhajder/iina-jellyfin/compare/v0.9.2...v0.10.0) (2026-12-01)
 
 
