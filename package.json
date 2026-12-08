@@ -26,6 +26,6 @@
     "@eslint/js": "^10.0.1",
     "eslint": "^10.16.0",
     "iina-plugin-definition": "^0.99.5",
-    "prettier": "^3.10.1"
+    "prettier": "^3.10.2"
   }
 }
