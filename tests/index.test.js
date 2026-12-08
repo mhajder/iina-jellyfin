@@ -1049,7 +1049,7 @@ test('a web link reported percent-encoded once loaded is still tracked and resum
   assert.equal(plugin.mpvProps.get('stream-open-filename'), accountStream('Videos', MOVIE));
 
   // IINA hands file-loaded its percent-encoded copy of the link, "#" as %23.
-  await playTracked(plugin, link.replace('#', '%23'));
+  await playTracked(plugin, link.replaceAll('#', '%23'));
   plugin.runTimers();
   await flush();
 
