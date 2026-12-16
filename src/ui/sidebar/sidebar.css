@@ -2549,8 +2549,9 @@ body:has(#serverStatus.connecting) .login-section {
   }
 }
 
-/* IINA's player sidebar (about 360pt): rows of wide cards become short lists,
-   type and gutters match the player's own panels. */
+/* IINA's player sidebar (about 360pt) is tall and narrow: nothing scrolls
+   sideways. Rows become short lists or grids, type and gutters match the
+   player's own panels. */
 @media (max-width: 479px) {
   :root {
     --gutter: 12px;
@@ -2667,12 +2668,43 @@ body:has(#serverStatus.connecting) .login-section {
     font-size: 11.5px;
   }
 
-  .home-row:has(.media-row > .card:nth-child(5)) .row-more {
-    display: block;
+  /* Recently Added: a grid of three across, two lines at a time */
+  .media-row[data-shape='poster'] {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 14px 10px;
+    margin: 0;
+    padding: 0;
+    overflow: visible;
+  }
+
+  .media-row[data-shape='poster']:not(.expanded) > .card:nth-child(n + 7) {
+    display: none;
   }
 
   .media-row > .card-poster {
-    width: 92px;
+    width: auto;
+  }
+
+  .home-row:has(.media-row[data-shape='landscape'] > .card:nth-child(5)) .row-more,
+  .home-row:has(.media-row[data-shape='poster'] > .card:nth-child(7)) .row-more {
+    display: block;
+  }
+
+  /* Small posters: the page holds the tools, the play button shrinks */
+  .card-poster .card-tools {
+    display: none;
+  }
+
+  .card-poster .card-play {
+    width: 34px;
+    height: 34px;
+    margin: -17px 0 0 -17px;
+  }
+
+  .card-poster .card-play .icon {
+    width: 14px;
+    height: 14px;
   }
 
   .media-grid[data-shape='poster'] {

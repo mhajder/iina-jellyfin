@@ -447,7 +447,7 @@ window.createSidebarViewMethods = function createSidebarViewMethods(debugLog, t 
           });
         });
         list.addEventListener('scroll', () => this.updateRowArrows(list), { passive: true });
-        if (list.dataset.shape === 'landscape') this.addRowMore(holder, list);
+        this.addRowMore(holder, list);
       });
       window.addEventListener('resize', () => {
         document.querySelectorAll('.media-row').forEach((list) => this.updateRowArrows(list));
@@ -455,8 +455,9 @@ window.createSidebarViewMethods = function createSidebarViewMethods(debugLog, t 
     },
 
     /**
-     * In a slim sidebar a wide row turns into a short list: this button shows
-     * the rest. The stylesheet shows it only there, and only when there is more.
+     * In a slim sidebar a row stops scrolling sideways and shows its first few
+     * items as a list or a grid: this button shows the rest. The stylesheet
+     * shows it only there, and only when there is more.
      */
     addRowMore(holder, list) {
       const more = document.createElement('button');
