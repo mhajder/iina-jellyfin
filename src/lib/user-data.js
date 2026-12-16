@@ -15,10 +15,14 @@ function createUserDataApi({ http, buildJellyfinHeaders, log }) {
     const { path, field } = ENDPOINTS[kind];
     const url = `${serverBase}/${path}/${encodeURIComponent(itemId)}?ApiKey=${encodeURIComponent(apiKey)}`;
     const options = {
-      headers: buildJellyfinHeaders(apiKey, {
-        'Content-Type': 'application/json',
-        Accept: 'application/json',
-      }),
+      headers: buildJellyfinHeaders(
+        apiKey,
+        {
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+        },
+        serverBase
+      ),
     };
     log(`Setting ${kind}=${value} for item ${itemId}`);
 

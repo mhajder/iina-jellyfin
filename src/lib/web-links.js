@@ -84,7 +84,11 @@ function createWebLinkResolver({
       .concat(`ApiKey=${encodeURIComponent(server.accessToken)}`)
       .join('&');
     const response = await http.get(`${server.base}${path}?${query}`, {
-      headers: buildJellyfinHeaders(server.accessToken, { Accept: 'application/json' }),
+      headers: buildJellyfinHeaders(
+        server.accessToken,
+        { Accept: 'application/json' },
+        server.base
+      ),
     });
     if (!response || response.statusCode >= 400) {
       throw new Error(`Jellyfin answered ${response && response.statusCode} for ${path}`);

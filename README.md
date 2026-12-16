@@ -125,6 +125,7 @@ Once you have servers saved:
 - **Switch servers**: Click any saved server to switch to it
 - **Disconnect**: Click the "Disconnect" button to disconnect without removing the server
 - **Remove server**: Click the "✕" button next to a server to permanently remove it from your saved list
+- **Several addresses for one server**: You can save the same server under more than one address (for example a LAN address, a VPN address and a public domain) and stay signed in at all of them. Each address signs in as its own device, so Jellyfin lists one IINA device per address.
 
 #### Browsing and Playback
 

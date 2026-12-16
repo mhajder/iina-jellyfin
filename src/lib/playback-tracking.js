@@ -219,10 +219,11 @@ function createPlaybackTrackingManager({
       log(`Reporting playback start for item: ${itemId}`);
 
       const response = await http.post(url, {
-        headers: buildJellyfinHeaders(apiKey, {
-          'Content-Type': 'application/json',
-          Accept: 'application/json',
-        }),
+        headers: buildJellyfinHeaders(
+          apiKey,
+          { 'Content-Type': 'application/json', Accept: 'application/json' },
+          serverBase
+        ),
         data: {
           ItemId: itemId,
           MediaSourceId: mediaSourceId || itemId,
@@ -266,10 +267,11 @@ function createPlaybackTrackingManager({
       const url = `${serverBase}/Sessions/Playing/Progress?ApiKey=${encodeURIComponent(apiKey)}`;
 
       const response = await http.post(url, {
-        headers: buildJellyfinHeaders(apiKey, {
-          'Content-Type': 'application/json',
-          Accept: 'application/json',
-        }),
+        headers: buildJellyfinHeaders(
+          apiKey,
+          { 'Content-Type': 'application/json', Accept: 'application/json' },
+          serverBase
+        ),
         data: {
           ItemId: itemId,
           MediaSourceId: mediaSourceId || itemId,
@@ -316,10 +318,11 @@ function createPlaybackTrackingManager({
       log(`Reporting playback stop: position=${positionSeconds}s (${positionTicks} ticks)`);
 
       const response = await http.post(url, {
-        headers: buildJellyfinHeaders(apiKey, {
-          'Content-Type': 'application/json',
-          Accept: 'application/json',
-        }),
+        headers: buildJellyfinHeaders(
+          apiKey,
+          { 'Content-Type': 'application/json', Accept: 'application/json' },
+          serverBase
+        ),
         data: {
           ItemId: itemId,
           MediaSourceId: mediaSourceId || itemId,
@@ -355,10 +358,11 @@ function createPlaybackTrackingManager({
       log(`Marking item as watched: ${itemId}`);
 
       const response = await http.post(url, {
-        headers: buildJellyfinHeaders(apiKey, {
-          'Content-Type': 'application/json',
-          Accept: 'application/json',
-        }),
+        headers: buildJellyfinHeaders(
+          apiKey,
+          { 'Content-Type': 'application/json', Accept: 'application/json' },
+          serverBase
+        ),
       });
 
       if (response.statusCode >= 400) {

@@ -21,11 +21,11 @@ function createJellyfinApi({ http, preferences, log }) {
     return deviceId;
   }
 
-  function buildAuthorizationHeader(apiKey) {
+  function buildAuthorizationHeader(apiKey, serverUrl) {
     const parts = [
       `Client="${CLIENT_NAME}"`,
       `Device="${DEVICE_NAME}"`,
-      `DeviceId="${getDeviceId()}"`,
+      `DeviceId="${deviceIdForServer(getDeviceId(), serverUrl)}"`,
       `Version="${CLIENT_VERSION}"`,
     ];
 
@@ -51,9 +51,13 @@ function createJellyfinApi({ http, preferences, log }) {
     };
   }
 
-  function buildJellyfinHeaders(apiKey, extraHeaders) {
+  /**
+   * @param {string} [serverUrl] The server the request goes to; it picks the
+   *   DeviceId (see deviceIdForServer).
+   */
+  function buildJellyfinHeaders(apiKey, extraHeaders, serverUrl) {
     return {
-      Authorization: buildAuthorizationHeader(apiKey),
+      Authorization: buildAuthorizationHeader(apiKey, serverUrl),
       ...(extraHeaders || {}),
     };
   }
@@ -185,9 +189,7 @@ function createJellyfinApi({ http, preferences, log }) {
       log(`Fetching playback info from: ${playbackUrl}`);
 
       const response = await http.get(playbackUrl, {
-        headers: buildJellyfinHeaders(apiKey, {
-          Accept: 'application/json',
-        }),
+        headers: buildJellyfinHeaders(apiKey, { Accept: 'application/json' }, serverBase),
       });
 
       log('Response received');
@@ -220,9 +222,7 @@ function createJellyfinApi({ http, preferences, log }) {
       log(`Fetching item metadata from: ${metadataUrl}`);
 
       const response = await http.get(metadataUrl, {
-        headers: buildJellyfinHeaders(apiKey, {
-          Accept: 'application/json',
-        }),
+        headers: buildJellyfinHeaders(apiKey, { Accept: 'application/json' }, serverBase),
       });
 
       log('Metadata response received');
@@ -262,9 +262,13 @@ function createJellyfinApi({ http, preferences, log }) {
     log(`Fetching media segments from: ${segmentsUrl}`);
 
     const response = await http.get(segmentsUrl, {
-      headers: buildJellyfinHeaders(apiKey, {
-        Accept: 'application/json',
-      }),
+      headers: buildJellyfinHeaders(
+        apiKey,
+        {
+          Accept: 'application/json',
+        },
+        serverBase
+      ),
     });
 
     throwOnErrorStatus(response);
@@ -302,18 +306,40 @@ function createJellyfinApi({ http, preferences, log }) {
  * /Jellyfin and /jellyfin are the same server.
  */
 function isSameJellyfinServer(left, right) {
-  const baseOf = (url) =>
-    String(url || '')
-      .replace(/[?#].*$/, '')
-      .replace(/^https?:\/\//i, '')
-      .replace(/\/+$/, '')
-      .toLowerCase();
+  const leftBase = serverKeyOf(left);
+  return leftBase.length > 0 && leftBase === serverKeyOf(right);
+}
 
-  const leftBase = baseOf(left);
-  return leftBase.length > 0 && leftBase === baseOf(right);
+function serverKeyOf(url) {
+  return String(url || '')
+    .replace(/[?#].*$/, '')
+    .replace(/^https?:\/\//i, '')
+    .replace(/\/+$/, '')
+    .toLowerCase();
+}
+
+/**
+ * The DeviceId sent to one server address. Jellyfin revokes a user's earlier
+ * token when they sign in again from the same DeviceId, so one id shared by
+ * every address of a server (LAN, VPN, public domain) would sign each address
+ * out whenever another one signs in. Each address gets its own id, derived
+ * from the install's id so it stays stable. The sidebar derives it the same
+ * way (deviceIdForServer in src/ui/sidebar/lib/auth-server-methods.js), and a
+ * test keeps the two in step.
+ */
+function deviceIdForServer(baseId, serverUrl) {
+  const key = serverKeyOf(serverUrl);
+  if (!key) return baseId;
+  // FNV-1a: a short, stable suffix; it only has to tell addresses apart.
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < key.length; i++) {
+    hash = Math.imul(hash ^ key.charCodeAt(i), 0x01000193) >>> 0;
+  }
+  return `${baseId}-${hash.toString(16).padStart(8, '0')}`;
 }
 
 module.exports = {
   createJellyfinApi,
   isSameJellyfinServer,
+  deviceIdForServer,
 };

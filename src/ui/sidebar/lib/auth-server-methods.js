@@ -34,8 +34,13 @@ window.createSidebarAuthServerMethods = function createSidebarAuthServerMethods(
      * same Jellyfin device as the rest of the plugin. Jellyfin keys sessions
      * and tokens by DeviceId, so a value shared across installs would make
      * different users collide on the same server.
+     *
+     * Each server address gets its own id (see deviceIdForServer). The address
+     * defaults to the connected server's; a request to any other server, such
+     * as a sign-in, must pass its own, or that sign-in would revoke the
+     * connected server's token.
      */
-    buildAuthorizationHeader(token) {
+    buildAuthorizationHeader(token, serverUrl = this.currentServer && this.currentServer.url) {
       const identity = this.clientIdentity || {};
 
       if (!identity.deviceId && !this.fallbackDeviceId) {
@@ -48,7 +53,7 @@ window.createSidebarAuthServerMethods = function createSidebarAuthServerMethods(
       const parts = [
         `Client="${identity.clientName || 'IINA Jellyfin Plugin'}"`,
         `Device="${identity.deviceName || 'IINA'}"`,
-        `DeviceId="${identity.deviceId || this.fallbackDeviceId}"`,
+        `DeviceId="${this.deviceIdForServer(identity.deviceId || this.fallbackDeviceId, serverUrl)}"`,
         `Version="${identity.version || '0.0.0'}"`,
       ];
 
@@ -57,6 +62,26 @@ window.createSidebarAuthServerMethods = function createSidebarAuthServerMethods(
       }
 
       return `MediaBrowser ${parts.join(', ')}`;
+    },
+
+    /**
+     * Jellyfin revokes a user's earlier token when they sign in again from the
+     * same DeviceId, so addresses of one server (LAN, VPN, public domain)
+     * sharing an id would sign each other out. Must match deviceIdForServer in
+     * src/lib/jellyfin-api.js; a test keeps the two in step.
+     */
+    deviceIdForServer(baseId, serverUrl) {
+      const key = String(serverUrl || '')
+        .replace(/[?#].*$/, '')
+        .replace(/^https?:\/\//i, '')
+        .replace(/\/+$/, '')
+        .toLowerCase();
+      if (!key) return baseId;
+      let hash = 0x811c9dc5;
+      for (let i = 0; i < key.length; i++) {
+        hash = Math.imul(hash ^ key.charCodeAt(i), 0x01000193) >>> 0;
+      }
+      return `${baseId}-${hash.toString(16).padStart(8, '0')}`;
     },
 
     handleServersList(data) {
@@ -303,7 +328,10 @@ window.createSidebarAuthServerMethods = function createSidebarAuthServerMethods(
 
         const response = await this.getHttpClient().get(`${serverData.serverUrl}/System/Info`, {
           headers: {
-            Authorization: this.buildAuthorizationHeader(serverData.accessToken),
+            Authorization: this.buildAuthorizationHeader(
+              serverData.accessToken,
+              serverData.serverUrl
+            ),
           },
         });
         if (isStale()) return;
@@ -312,7 +340,10 @@ window.createSidebarAuthServerMethods = function createSidebarAuthServerMethods(
         if (response.status === 200 && response.data) {
           const userResponse = await this.getHttpClient().get(`${serverData.serverUrl}/Users/Me`, {
             headers: {
-              Authorization: this.buildAuthorizationHeader(serverData.accessToken),
+              Authorization: this.buildAuthorizationHeader(
+                serverData.accessToken,
+                serverData.serverUrl
+              ),
             },
           });
           if (isStale()) return;
@@ -703,7 +734,7 @@ window.createSidebarAuthServerMethods = function createSidebarAuthServerMethods(
         const initiateResponse = await httpClient.post(`${normalizedUrl}/QuickConnect/Initiate`, {
           headers: {
             'Content-Type': 'application/json',
-            Authorization: this.buildAuthorizationHeader(),
+            Authorization: this.buildAuthorizationHeader(undefined, normalizedUrl),
           },
         });
 
@@ -829,7 +860,7 @@ window.createSidebarAuthServerMethods = function createSidebarAuthServerMethods(
           {
             headers: {
               'Content-Type': 'application/json',
-              Authorization: this.buildAuthorizationHeader(),
+              Authorization: this.buildAuthorizationHeader(undefined, qcServerUrl),
             },
             data: JSON.stringify({ Secret: qcSecret }),
           }
@@ -1147,7 +1178,7 @@ window.createSidebarAuthServerMethods = function createSidebarAuthServerMethods(
           headers: {
             'Content-Type': 'application/json',
             Accept: 'application/json',
-            Authorization: this.buildAuthorizationHeader(),
+            Authorization: this.buildAuthorizationHeader(undefined, serverUrl),
           },
           data: JSON.stringify(authData),
         });
