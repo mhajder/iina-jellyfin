@@ -86,6 +86,12 @@ class FakeElement {
     return child;
   }
 
+  after(element) {
+    const siblings = this.parentNode ? this.parentNode.children : [];
+    siblings.splice(siblings.indexOf(this) + 1, 0, element);
+    element.parentNode = this.parentNode;
+  }
+
   remove() {
     if (!this.parentNode) return;
     this.parentNode.children = this.parentNode.children.filter((child) => child !== this);
@@ -2828,6 +2834,8 @@ test('the Home row scroll buttons are named by a key the translations can fill i
   const holder = document.getElementById('continueRowScroll');
   holder.classList.add('row-scroll');
   holder.dataset.row = 'continueRow';
+  const head = document.createElement('div');
+  head.appendChild(holder);
   document.getElementById('continueRow');
 
   client.setupViewControls();
@@ -2840,9 +2848,10 @@ test('the Home row scroll buttons are named by a key the translations can fill i
       ['forward', 'sidebar.row.forward'],
     ]
   );
+  assert.equal(head.children.at(-1).className, 'row-more', 'every row gets one');
 });
 
-test('a wide row in a slim sidebar shows the rest on request, and folds back', () => {
+test('a row in a slim sidebar shows the rest on request, and folds back', () => {
   const { client, document } = createClient();
   const list = document.getElementById('nextUpList');
   const placed = [];
