@@ -13,7 +13,11 @@ function createApi(answer = () => ({ statusCode: 204 })) {
   };
   const api = createUserDataApi({
     http: { post: respond('POST'), delete: respond('DELETE') },
-    buildJellyfinHeaders: (apiKey, extra) => ({ Authorization: `Token="${apiKey}"`, ...extra }),
+    buildJellyfinHeaders: (apiKey, extra, serverUrl) => ({
+      Authorization: `Token="${apiKey}"`,
+      ...extra,
+      server: serverUrl,
+    }),
     log() {},
   });
   return { api, requests };
@@ -37,6 +41,8 @@ test('setting a flag sends POST and clearing it sends DELETE, with the token of 
     ]
   );
   assert.equal(requests[0].headers.Authorization, 'Token="key"');
+  // The server picks the DeviceId the request is sent with.
+  assert.equal(requests[0].headers.server, SERVER);
 });
 
 test("the server's user data decides the new state", async () => {

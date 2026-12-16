@@ -262,9 +262,13 @@ function createJellyfinApi({ http, preferences, log }) {
     log(`Fetching media segments from: ${segmentsUrl}`);
 
     const response = await http.get(segmentsUrl, {
-      headers: buildJellyfinHeaders(apiKey, {
-        Accept: 'application/json',
-      }),
+      headers: buildJellyfinHeaders(
+        apiKey,
+        {
+          Accept: 'application/json',
+        },
+        serverBase
+      ),
     });
 
     throwOnErrorStatus(response);

@@ -74,7 +74,11 @@ function createResolver({ servers, items = {}, routes = {}, activeId = null } = 
         return { statusCode: 200, data };
       },
     },
-    buildJellyfinHeaders: (token, extra) => ({ Authorization: `Token ${token}`, ...extra }),
+    buildJellyfinHeaders: (token, extra, serverUrl) => ({
+      Authorization: `Token ${token}`,
+      ...extra,
+      server: serverUrl,
+    }),
     async fetchItemMetadata(serverBase, itemId, token) {
       requests.push({ metadata: itemId, serverBase, token });
       if (!items[itemId]) throw new Error('Jellyfin API returned status 404');
@@ -162,6 +166,8 @@ test('a playlist plays every playable item across its pages', async () => {
   );
   assert.equal(pages[0].params.ApiKey, 'tok');
   assert.equal(pages[0].options.headers.Authorization, 'Token tok');
+  // The server picks the DeviceId the request is sent with.
+  assert.equal(pages[0].options.headers.server, SERVER);
 });
 
 test('a playlist without a total stops at a short page', async () => {

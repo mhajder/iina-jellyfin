@@ -84,11 +84,13 @@ test('Jellyfin API requests carry the device id of the server they go to', async
 
   await api.fetchPlaybackInfo('https://jf.example.com', ITEM, 'K');
   await api.fetchItemMetadata('http://10.0.0.1:8096', ITEM, 'K');
+  await api.fetchMediaSegments('https://jf.tailnet.example', ITEM, 'K');
 
   const ids = requests.map((r) => r.options.headers.Authorization.match(/DeviceId="([^"]+)"/)[1]);
   assert.deepEqual(ids, [
     deviceIdForServer('device-1', 'https://jf.example.com'),
     deviceIdForServer('device-1', 'http://10.0.0.1:8096'),
+    deviceIdForServer('device-1', 'https://jf.tailnet.example'),
   ]);
 });
 
