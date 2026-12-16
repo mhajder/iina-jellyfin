@@ -2891,7 +2891,11 @@ test('an item watched before and started again shows where it was left, not a ti
   const card = client.createMediaItemElement(rewatch, 'landscape');
   assert.match(card.innerHTML, /class="card-progress"><span style="width: 48%"/);
   assert.doesNotMatch(card.innerHTML, /card-badge-played/);
-  assert.match(card.innerHTML, /data-toggle="played"[^>]*aria-pressed="true"/, 'still marked watched');
+  assert.match(
+    card.innerHTML,
+    /data-toggle="played"[^>]*aria-pressed="true"/,
+    'still marked watched'
+  );
 
   const done = client.createMediaItemElement(watched, 'poster');
   assert.match(done.innerHTML, /card-badge-played/);
