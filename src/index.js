@@ -678,7 +678,8 @@ function showJellyfinBrowser() {
 let standaloneFrameSet = false;
 
 // Whether the browser now open was opened by the launch option, so a file
-// that arrives late may close it. Opening it by hand clears this.
+// that arrives late may close it. Opening it by hand, or the user pressing a
+// key or a mouse button in it, clears this: a browser in use stays open.
 let browserOpenedOnLaunch = false;
 
 /**
@@ -711,6 +712,12 @@ function openJellyfinStandaloneWindow(sessionData) {
     // reach the plugin at all. Re-registering is safe because the message hub
     // keys listeners by name and replaces the previous callback.
     registerBrowserHandlers(standaloneWindow);
+
+    // Sent once, on the page's first key or mouse press. The page also posts
+    // messages on its own while it loads, so any message would not do.
+    standaloneWindow.onMessage('browser-used', () => {
+      browserOpenedOnLaunch = false;
+    });
 
     standaloneWindow.onMessage('play-media', (data) => {
       handlePlayMedia(data);

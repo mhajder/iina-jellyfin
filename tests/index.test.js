@@ -832,6 +832,22 @@ test('a file arriving late closes the browser the launch opened', () => {
   assert.equal(plugin.standaloneWindow.closed, 1);
 });
 
+test('a late file leaves the launch browser open once the user has used it', () => {
+  const plugin = loadPlugin({
+    window: { loaded: false, visible: false },
+    prefs: { open_browser_on_launch: true },
+  });
+  plugin.runTimers();
+  plugin.global.handlers['open-browser-on-launch']();
+  // The page asks for its identity, servers and session on its own while it
+  // loads; only its use report keeps the window open.
+  plugin.standaloneWindow.handlers['browser-used']();
+
+  plugin.global.handlers['close-browser-on-launch']();
+
+  assert.equal(plugin.standaloneWindow.closed, 0);
+});
+
 test('a late file leaves a browser opened by hand open', () => {
   const plugin = loadPlugin({
     window: { loaded: false, visible: false },

@@ -243,6 +243,7 @@ class JellyfinSidebar {
     this.setupTabNavigation();
     this.setupMessageHandlers();
     this.setupRefreshOnFocus();
+    this.setupUseReport();
 
     // Request session data from main plugin
     this.requestSessionData();
@@ -435,6 +436,23 @@ class JellyfinSidebar {
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible') refresh();
     });
+  }
+
+  /**
+   * Tells the plugin once, on the first key or mouse press, that the user is
+   * using this page, so a browser opened at launch is not closed under them
+   * when a file arrives late. Captured, like the pointer tracking below.
+   */
+  setupUseReport() {
+    if (typeof iina === 'undefined' || !iina.postMessage) return;
+    let reported = false;
+    const report = () => {
+      if (reported) return;
+      reported = true;
+      iina.postMessage('browser-used');
+    };
+    document.addEventListener('keydown', report, true);
+    document.addEventListener('mousedown', report, true);
   }
 
   /**

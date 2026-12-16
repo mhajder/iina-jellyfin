@@ -291,6 +291,18 @@ test('with the DOM already loaded the sidebar starts signed out right away', () 
   assert.deepEqual(env.postedNames(), ['get-client-identity', 'get-servers', 'get-session']);
 });
 
+test('the first key or mouse press in the page tells the plugin it is in use, once', () => {
+  const env = loadSidebar();
+  const used = () => env.postedNames().filter((name) => name === 'browser-used');
+  assert.equal(used().length, 0, 'loading the page is not use');
+
+  env.dom.fire('keydown');
+  env.dom.fire('mousedown');
+  env.dom.fire('keydown');
+
+  assert.equal(used().length, 1);
+});
+
 test('the sidebar still starts without the plugin bridge', () => {
   const env = loadSidebar({ bridge: false });
 
