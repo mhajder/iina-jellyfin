@@ -935,14 +935,16 @@ window.createSidebarMediaMethods = function createSidebarMediaMethods(debugLog, 
       const imageHtml = imageUrl
         ? `<img class="card-img" src="${esc(imageUrl)}" loading="lazy" alt="" onerror="this.parentElement.classList.add('no-art'); this.remove();" />`
         : '';
+      // A rewatch keeps the item's Watched mark: where it was left counts
+      // more, so it shows the bar and not the tick.
       const progressHtml =
-        percent > 0 && !(item.UserData && item.UserData.Played)
+        percent > 0 && (resumable || !(item.UserData && item.UserData.Played))
           ? `<div class="card-progress"><span style="width: ${Math.min(100, Math.max(2, percent))}%"></span></div>`
           : '';
       const badgeHtml =
         item.Type === 'Series' && unplayed > 0
           ? `<span class="card-badge">${esc(unplayed)}</span>`
-          : this.userDataKinds(item).includes('played')
+          : this.userDataKinds(item).includes('played') && !resumable
             ? `<span class="card-badge card-badge-played">${icon('check')}</span>`
             : '';
       // On a wide card the art plays and the name opens the page: an
@@ -1397,7 +1399,7 @@ window.createSidebarMediaMethods = function createSidebarMediaMethods(debugLog, 
         <div class="ep-thumb${thumbUrl ? '' : ' no-art'}">
           ${thumbUrl ? `<img class="ep-img" src="${esc(thumbUrl)}" loading="lazy" alt="" onerror="this.parentElement.classList.add('no-art'); this.remove();" />` : ''}
           ${isAvailable ? `<span class="ep-play" aria-hidden="true">${icon('play')}</span>` : ''}
-          ${percent > 0 && !(episode.UserData && episode.UserData.Played) ? `<div class="card-progress"><span style="width: ${Math.min(100, Math.max(2, percent))}%"></span></div>` : ''}
+          ${percent > 0 && (episode.UserData.PlaybackPositionTicks > 0 || !episode.UserData.Played) ? `<div class="card-progress"><span style="width: ${Math.min(100, Math.max(2, percent))}%"></span></div>` : ''}
         </div>
         <div class="ep-body">
           <div class="ep-head">

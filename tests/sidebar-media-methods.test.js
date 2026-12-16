@@ -2875,3 +2875,28 @@ test('a row in a slim sidebar shows the rest on request, and folds back', () => 
   assert.equal(list.classList.contains('expanded'), false);
   assert.equal(more.textContent, 'Show all');
 });
+
+test('an item watched before and started again shows where it was left, not a tick', () => {
+  const { client } = createClient();
+  const rewatch = {
+    Id: 'e1',
+    Type: 'Episode',
+    Name: 'Earthfall',
+    SeriesName: 'Pioneer One',
+    RunTimeTicks: 30 * 600000000,
+    UserData: { Played: true, PlaybackPositionTicks: 14 * 600000000, PlayedPercentage: 48 },
+  };
+  const watched = { Id: 'm1', Type: 'Movie', Name: 'Quiet Harbor', UserData: { Played: true } };
+
+  const card = client.createMediaItemElement(rewatch, 'landscape');
+  assert.match(card.innerHTML, /class="card-progress"><span style="width: 48%"/);
+  assert.doesNotMatch(card.innerHTML, /card-badge-played/);
+  assert.match(card.innerHTML, /data-toggle="played"[^>]*aria-pressed="true"/, 'still marked watched');
+
+  const done = client.createMediaItemElement(watched, 'poster');
+  assert.match(done.innerHTML, /card-badge-played/);
+  assert.doesNotMatch(done.innerHTML, /card-progress/);
+
+  const row = client.createEpisodeElement(rewatch, { Id: 's1' });
+  assert.match(row.innerHTML, /class="card-progress"><span style="width: 48%"/);
+});
