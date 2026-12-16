@@ -713,6 +713,101 @@ test('the standalone window asks to log in when no server is stored', () => {
   );
 });
 
+// --- Open the browser when IINA starts ---------------------------------------
+
+const launchChecks = (plugin) =>
+  plugin.global.posted.filter((message) => message.name === 'launch-browser-check');
+
+test('every player asks the global entry about the launch only after it has loaded', () => {
+  const plugin = loadPlugin({ prefs: { open_browser_on_launch: false } });
+
+  // IINA crashes delivering the answer to a player still loading its plugins.
+  assert.equal(launchChecks(plugin).length, 0);
+  plugin.runTimers();
+  assert.equal(launchChecks(plugin).length, 1, 'asked even with the setting off');
+});
+
+test('IINA started on its own opens the browser in a standalone window', () => {
+  const plugin = loadPlugin({
+    window: { loaded: false, visible: false },
+    prefs: { open_browser_on_launch: true, ...withServers([signedInServer()]) },
+  });
+  plugin.runTimers();
+
+  plugin.global.handlers['open-browser-on-launch']();
+  assert.equal(plugin.standaloneWindow.opened, 0, 'waits for a file the launch may open');
+  plugin.runTimers();
+
+  assert.equal(plugin.standaloneWindow.opened, 1);
+  assert.equal(plugin.sidebar.shown, 0);
+  plugin.runTimers();
+  assert.ok(plugin.standaloneWindow.posted.some((message) => message.name === 'servers-list'));
+});
+
+test('IINA started by opening a file does not open the browser', () => {
+  const byUrl = loadPlugin({
+    window: { loaded: false, visible: false },
+    prefs: { open_browser_on_launch: true },
+  });
+  const byWindow = loadPlugin({
+    window: { loaded: true, visible: true },
+    prefs: { open_browser_on_launch: true },
+  });
+
+  for (const plugin of [byUrl, byWindow]) {
+    plugin.runTimers();
+    plugin.global.handlers['open-browser-on-launch']();
+    if (plugin === byUrl) plugin.core.status.url = 'file:///Movies/movie.mkv';
+    plugin.runTimers();
+
+    assert.equal(plugin.standaloneWindow.opened, 0);
+    assert.equal(plugin.sidebar.shown, 0);
+  }
+});
+
+test('a plugin reload after playback in that player does not open the browser', () => {
+  // Re-enabling plugins in IINA's settings reloads the global entry, so the
+  // first player is asked again; its player window was loaded and closed.
+  const plugin = loadPlugin({
+    window: { loaded: true, visible: false },
+    prefs: { open_browser_on_launch: true },
+  });
+  plugin.runTimers();
+
+  plugin.global.handlers['open-browser-on-launch']();
+  plugin.runTimers();
+
+  assert.equal(plugin.standaloneWindow.opened, 0);
+});
+
+test('a browser opened by hand right after launch is not reloaded by the launch option', () => {
+  const plugin = loadPlugin({
+    window: { loaded: false, visible: false },
+    prefs: { open_browser_on_launch: true },
+  });
+  plugin.runTimers();
+
+  plugin.global.handlers['open-browser-on-launch']();
+  plugin.findMenuItem('Show Jellyfin Browser').action();
+  plugin.runTimers();
+
+  assert.equal(plugin.standaloneWindow.opened, 1);
+  assert.equal(plugin.standaloneWindow.loaded.length, 1);
+});
+
+test('with the setting off the launch opens no browser', () => {
+  const plugin = loadPlugin({
+    window: { loaded: false, visible: false },
+    prefs: { open_browser_on_launch: false },
+  });
+  plugin.runTimers();
+
+  plugin.global.handlers['open-browser-on-launch']();
+  plugin.runTimers();
+
+  assert.equal(plugin.standaloneWindow.opened, 0);
+});
+
 test('playing from the standalone window starts playback and closes the window', () => {
   const plugin = loadPlugin({ window: { loaded: true, visible: false } });
   plugin.findMenuItem('Show Jellyfin Browser').action();

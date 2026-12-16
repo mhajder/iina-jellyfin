@@ -47,7 +47,8 @@
     "auto_skip_countdown": true,
     "segment_chapters_enabled": false,
     "interface_language": "auto",
-    "auto_language": ""
+    "auto_language": "",
+    "open_browser_on_launch": false
   },
   "localized": {
     "en": {

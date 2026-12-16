@@ -1031,6 +1031,45 @@ function switchVersion(version) {
   );
 }
 
+// The launch check's answer from the global entry is registered once at load:
+// IINA has no off(), and the answer can arrive at any time.
+if (typeof global !== 'undefined' && global.onMessage) {
+  // IINA decides 0.1 s after launch whether a file was asked for (otherwise it
+  // shows its welcome window) and opens the file 0.2 s after the request, so a
+  // file has started loading about 0.3 s after launch. This answer arrives
+  // about then, and the wait leaves a margin on a slow start.
+  const LAUNCH_FILE_GRACE_MS = 400;
+
+  // The global entry answers only the launch's first player (see global.js).
+  // A launch that opens a file starts loading it into that player within this
+  // time; the browser opens only when IINA was started on its own.
+  global.onMessage('open-browser-on-launch', () => {
+    if (!preferences.get('open_browser_on_launch')) return;
+    setTimeout(() => {
+      // IINA sets the URL and loads the player window as soon as a file is
+      // asked to open, and keeps the window loaded after it closes. A launch
+      // without a file shows only the welcome window, so a loaded player
+      // window also means this is a plugin reload after playback, not a launch.
+      const fileOpened = Boolean(core.status.url) || Boolean(core.window && core.window.loaded);
+      if (fileOpened) {
+        debugLog('A file was opened, not opening the browser on launch');
+        return;
+      }
+      // Opened by hand meanwhile: loading it again would reset a sign-in.
+      if (standaloneFrameSet) return;
+      debugLog('IINA was launched on its own, opening the browser');
+      openJellyfinStandaloneWindow(getStoredJellyfinSession());
+    }, LAUNCH_FILE_GRACE_MS);
+  });
+
+  // Asked from a timer, not while this entry loads: the global entry answers
+  // at once, and IINA cannot deliver a message to a player whose plugins are
+  // still loading (it force-unwraps the missing plugin instance and crashes).
+  // Every player asks, whatever the setting, so a player opened after the
+  // setting was turned on cannot pass for the launch's first.
+  setTimeout(() => global.postMessage('launch-browser-check', {}), 0);
+}
+
 /**
  * Open media in a new IINA instance
  */

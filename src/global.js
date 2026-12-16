@@ -46,4 +46,19 @@ global.onMessage('create-player', (data) => {
   }
 });
 
+// "Open the Jellyfin browser when IINA starts": IINA loads this entry once per
+// launch, right before the launch's first player, and that player's main entry
+// asks here once it has loaded. Only the first player to ask gets a yes, so
+// players opened later never open the browser.
+let launchPlayerAnswered = false;
+global.onMessage('launch-browser-check', (data, player) => {
+  if (launchPlayerAnswered || !player) return;
+  launchPlayerAnswered = true;
+  debugLog(`Player ${player} is the launch's first player`);
+  // Replying at once would run the player's handler inside its own call to
+  // postMessage, and IINA's JavaScriptCore then resolves none of that entry's
+  // top-level names (ReferenceError). Reply once that call has returned.
+  setTimeout(() => global.postMessage(player, 'open-browser-on-launch', {}), 0);
+});
+
 debugLog('Global entry message listeners registered');
