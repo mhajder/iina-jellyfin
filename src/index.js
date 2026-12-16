@@ -677,10 +677,16 @@ function showJellyfinBrowser() {
 // creates that window once per plugin instance, like this flag.
 let standaloneFrameSet = false;
 
+// Whether the browser now open was opened by the launch option, so a file
+// that arrives late may close it. Opening it by hand, or the user pressing a
+// key or a mouse button in it, clears this: a browser in use stays open.
+let browserOpenedOnLaunch = false;
+
 /**
  * Open Jellyfin browser in a standalone window
  */
 function openJellyfinStandaloneWindow(sessionData) {
+  browserOpenedOnLaunch = false;
   try {
     debugLog('Creating standalone Jellyfin browser window');
 
@@ -706,6 +712,12 @@ function openJellyfinStandaloneWindow(sessionData) {
     // reach the plugin at all. Re-registering is safe because the message hub
     // keys listeners by name and replaces the previous callback.
     registerBrowserHandlers(standaloneWindow);
+
+    // Sent once, on the page's first key or mouse press. The page also posts
+    // messages on its own while it loads, so any message would not do.
+    standaloneWindow.onMessage('browser-used', () => {
+      browserOpenedOnLaunch = false;
+    });
 
     standaloneWindow.onMessage('play-media', (data) => {
       handlePlayMedia(data);
@@ -1029,6 +1041,50 @@ function switchVersion(version) {
     withMediaSourceId(playing.url, version.id),
     mpv.getString('media-title') || null
   );
+}
+
+// Whether this player has ever had a file. IINA sets the URL and loads the
+// player window as soon as a file is asked to open, and keeps the window
+// loaded after it closes; a player that showed only the welcome window has
+// neither.
+function playerHasMedia() {
+  return Boolean(core.status.url) || Boolean(core.window && core.window.loaded);
+}
+
+// The launch check's answers from the global entry are registered once at
+// load: IINA has no off(), and they can arrive at any time.
+if (typeof global !== 'undefined' && global.onMessage) {
+  // The global entry decides (see global.js): it answers only the first player
+  // to ask, and only when no player has a file by the end of its wait.
+  global.onMessage('open-browser-on-launch', () => {
+    if (!preferences.get('open_browser_on_launch')) return;
+    if (playerHasMedia()) {
+      debugLog('A file was opened, not opening the browser on launch');
+      return;
+    }
+    // Opened by hand meanwhile: loading it again would reset a sign-in.
+    if (standaloneFrameSet) return;
+    debugLog('IINA was launched on its own, opening the browser');
+    openJellyfinStandaloneWindow(getStoredJellyfinSession());
+    browserOpenedOnLaunch = true;
+  });
+
+  // A file reached a player after the browser opened: the launch was for that
+  // file, so the browser should not cover it.
+  global.onMessage('close-browser-on-launch', () => {
+    if (!browserOpenedOnLaunch) return;
+    browserOpenedOnLaunch = false;
+    debugLog('A file opened after the launch, closing the browser');
+    standaloneWindow.close();
+  });
+
+  // Asked from a timer, not while this entry loads: IINA cannot deliver a
+  // message to a player whose plugins are still loading (it force-unwraps the
+  // missing plugin instance and crashes). Every player asks, whatever the
+  // setting, so a player opened after the setting was turned on cannot pass
+  // for the launch's first, and a player already playing when the plugin is
+  // reloaded keeps the browser from opening.
+  setTimeout(() => global.postMessage('launch-browser-check', { hasMedia: playerHasMedia() }), 0);
 }
 
 /**
@@ -1434,6 +1490,13 @@ event.on('iina.plugin-overlay-loaded', () => {
 
 // Initialize sidebar when window is loaded
 event.on('iina.window-loaded', () => {
+  // A file is opening in this player. Tell the global entry, which keeps the
+  // browser from opening on launch, or closes it if a launch opened it.
+  // IINA loads the window when the file is asked to open, before it loads.
+  if (typeof global !== 'undefined' && global.postMessage) {
+    setTimeout(() => global.postMessage('player-has-media', {}), 0);
+  }
+
   sidebar.loadFile('src/ui/sidebar/index.html');
 
   // Its message handlers are registered once the page has loaded, below.

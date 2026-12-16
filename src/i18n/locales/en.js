@@ -272,6 +272,9 @@
   'prefs.openInNewWindow.label': 'Open media in a new IINA window',
   'prefs.openInNewWindow.help':
     'Play what you pick in the Jellyfin browser in a separate window, so you can keep browsing. Turn off to play in the current window.',
+  'prefs.openBrowserOnLaunch.label': 'Open the Jellyfin browser when IINA starts',
+  'prefs.openBrowserOnLaunch.help':
+    'When you start IINA itself, not by opening a file, open the Jellyfin browser in its own window.',
   'prefs.setVideoTitle.label': 'Show the Jellyfin title',
   'prefs.setVideoTitle.help':
     'Show the movie or episode title from Jellyfin instead of the file name from the stream URL.',

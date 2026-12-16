@@ -196,6 +196,7 @@ Access plugin settings through IINA → Settings → Plugins → Jellyfin. They 
 ### Playback
 
 - **Open media in a new IINA window**: Play what you pick in the Jellyfin browser in a separate window, so you can keep browsing.
+- **Open the Jellyfin browser when IINA starts**: When you start IINA itself, not by opening a file, open the Jellyfin browser in its own window. Off by default.
 - **Show the Jellyfin title**: Show the movie or episode title from Jellyfin instead of the file name from the stream URL
 - **Autoplay the next episode**: Queue the next episode while one plays, continuing into the next season
 - **Skip intro and credits**: Turn the whole feature on or off (on by default): jump past intros, recaps, credits, previews and commercials with Cmd+Shift+K, a button or automatically. Needs Jellyfin 10.10+ with a segment plugin such as Intro Skipper on the server
