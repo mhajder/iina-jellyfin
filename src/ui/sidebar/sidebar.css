@@ -2234,6 +2234,8 @@ body:has(#serverStatus.connecting) .login-section {
     padding: 8px 10px;
     border-right: 0;
     border-bottom: 1px solid var(--hairline);
+    /* Content scrolls under this strip: keep it solid so text never shows through. */
+    background: rgb(14, 15, 18);
   }
 
   .tab-nav {
