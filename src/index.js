@@ -677,10 +677,15 @@ function showJellyfinBrowser() {
 // creates that window once per plugin instance, like this flag.
 let standaloneFrameSet = false;
 
+// Whether the browser now open was opened by the launch option, so a file
+// that arrives late may close it. Opening it by hand clears this.
+let browserOpenedOnLaunch = false;
+
 /**
  * Open Jellyfin browser in a standalone window
  */
 function openJellyfinStandaloneWindow(sessionData) {
+  browserOpenedOnLaunch = false;
   try {
     debugLog('Creating standalone Jellyfin browser window');
 
@@ -1031,43 +1036,48 @@ function switchVersion(version) {
   );
 }
 
-// The launch check's answer from the global entry is registered once at load:
-// IINA has no off(), and the answer can arrive at any time.
-if (typeof global !== 'undefined' && global.onMessage) {
-  // IINA decides 0.1 s after launch whether a file was asked for (otherwise it
-  // shows its welcome window) and opens the file 0.2 s after the request, so a
-  // file has started loading about 0.3 s after launch. This answer arrives
-  // about then, and the wait leaves a margin on a slow start.
-  const LAUNCH_FILE_GRACE_MS = 400;
+// Whether this player has ever had a file. IINA sets the URL and loads the
+// player window as soon as a file is asked to open, and keeps the window
+// loaded after it closes; a player that showed only the welcome window has
+// neither.
+function playerHasMedia() {
+  return Boolean(core.status.url) || Boolean(core.window && core.window.loaded);
+}
 
-  // The global entry answers only the launch's first player (see global.js).
-  // A launch that opens a file starts loading it into that player within this
-  // time; the browser opens only when IINA was started on its own.
+// The launch check's answers from the global entry are registered once at
+// load: IINA has no off(), and they can arrive at any time.
+if (typeof global !== 'undefined' && global.onMessage) {
+  // The global entry decides (see global.js): it answers only the first player
+  // to ask, and only when no player has a file by the end of its wait.
   global.onMessage('open-browser-on-launch', () => {
     if (!preferences.get('open_browser_on_launch')) return;
-    setTimeout(() => {
-      // IINA sets the URL and loads the player window as soon as a file is
-      // asked to open, and keeps the window loaded after it closes. A launch
-      // without a file shows only the welcome window, so a loaded player
-      // window also means this is a plugin reload after playback, not a launch.
-      const fileOpened = Boolean(core.status.url) || Boolean(core.window && core.window.loaded);
-      if (fileOpened) {
-        debugLog('A file was opened, not opening the browser on launch');
-        return;
-      }
-      // Opened by hand meanwhile: loading it again would reset a sign-in.
-      if (standaloneFrameSet) return;
-      debugLog('IINA was launched on its own, opening the browser');
-      openJellyfinStandaloneWindow(getStoredJellyfinSession());
-    }, LAUNCH_FILE_GRACE_MS);
+    if (playerHasMedia()) {
+      debugLog('A file was opened, not opening the browser on launch');
+      return;
+    }
+    // Opened by hand meanwhile: loading it again would reset a sign-in.
+    if (standaloneFrameSet) return;
+    debugLog('IINA was launched on its own, opening the browser');
+    openJellyfinStandaloneWindow(getStoredJellyfinSession());
+    browserOpenedOnLaunch = true;
   });
 
-  // Asked from a timer, not while this entry loads: the global entry answers
-  // at once, and IINA cannot deliver a message to a player whose plugins are
-  // still loading (it force-unwraps the missing plugin instance and crashes).
-  // Every player asks, whatever the setting, so a player opened after the
-  // setting was turned on cannot pass for the launch's first.
-  setTimeout(() => global.postMessage('launch-browser-check', {}), 0);
+  // A file reached a player after the browser opened: the launch was for that
+  // file, so the browser should not cover it.
+  global.onMessage('close-browser-on-launch', () => {
+    if (!browserOpenedOnLaunch) return;
+    browserOpenedOnLaunch = false;
+    debugLog('A file opened after the launch, closing the browser');
+    standaloneWindow.close();
+  });
+
+  // Asked from a timer, not while this entry loads: IINA cannot deliver a
+  // message to a player whose plugins are still loading (it force-unwraps the
+  // missing plugin instance and crashes). Every player asks, whatever the
+  // setting, so a player opened after the setting was turned on cannot pass
+  // for the launch's first, and a player already playing when the plugin is
+  // reloaded keeps the browser from opening.
+  setTimeout(() => global.postMessage('launch-browser-check', { hasMedia: playerHasMedia() }), 0);
 }
 
 /**
@@ -1473,6 +1483,13 @@ event.on('iina.plugin-overlay-loaded', () => {
 
 // Initialize sidebar when window is loaded
 event.on('iina.window-loaded', () => {
+  // A file is opening in this player. Tell the global entry, which keeps the
+  // browser from opening on launch, or closes it if a launch opened it.
+  // IINA loads the window when the file is asked to open, before it loads.
+  if (typeof global !== 'undefined' && global.postMessage) {
+    setTimeout(() => global.postMessage('player-has-media', {}), 0);
+  }
+
   sidebar.loadFile('src/ui/sidebar/index.html');
 
   // Its message handlers are registered once the page has loaded, below.
