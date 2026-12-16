@@ -166,6 +166,7 @@ window.createSidebarAuthServerMethods = function createSidebarAuthServerMethods(
       if (!server) return;
 
       debugLog(`Switching to server: ${server.serverName}`);
+      if (typeof this.closeAccountPanel === 'function') this.closeAccountPanel();
       this.activeServerId = serverId;
       // A chosen server replaces the initial auto-connect; otherwise the next
       // server list would start connecting to the stored active server too.
@@ -590,6 +591,7 @@ window.createSidebarAuthServerMethods = function createSidebarAuthServerMethods(
       const statusEl = document.getElementById('serverStatus');
       statusEl.textContent = message;
       statusEl.className = `server-status ${status}`;
+      if (typeof this.renderAccount === 'function') this.renderAccount();
     },
 
     showConnectButton() {
@@ -605,6 +607,7 @@ window.createSidebarAuthServerMethods = function createSidebarAuthServerMethods(
     },
 
     showLoginForm() {
+      if (typeof this.closeAccountPanel === 'function') this.closeAccountPanel();
       document.getElementById('loginSection').style.display = 'block';
       this.switchLoginMethod('password');
       this.scrollToTop();

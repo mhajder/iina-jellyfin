@@ -123,7 +123,8 @@ function applyTranslations(root) {
   root.querySelectorAll('[data-i18n]').forEach((el) => {
     const current = el.textContent.trim();
     if (el.i18nShown === undefined) el.i18nShown = current;
-    if (current !== el.i18nShown) return;
+    // Text the sidebar set before the strings arrived is only the key.
+    if (current !== el.i18nShown && current !== el.dataset.i18n) return;
     const text = t(el.dataset.i18n);
     if (text === el.dataset.i18n) return;
     el.textContent = text;
@@ -308,20 +309,13 @@ class JellyfinSidebar {
       });
     });
 
-    // Filters
-    document.getElementById('moviesFilterBtn').addEventListener('click', () => {
-      const panel = document.getElementById('moviesFilterPanel');
-      panel.style.display = panel.style.display === 'none' ? 'block' : 'none';
-    });
-
-    document.getElementById('seriesFilterBtn').addEventListener('click', () => {
-      const panel = document.getElementById('seriesFilterPanel');
-      panel.style.display = panel.style.display === 'none' ? 'block' : 'none';
-    });
-
-    document.getElementById('musicFilterBtn').addEventListener('click', () => {
-      const panel = document.getElementById('musicFilterPanel');
-      panel.style.display = panel.style.display === 'none' ? 'block' : 'none';
+    // Filters: the panel is always shown in a wide window; in a narrow one
+    // its button opens and closes it.
+    ['movies', 'series', 'music'].forEach((section) => {
+      document.getElementById(`${section}FilterBtn`).addEventListener('click', () => {
+        const panel = document.getElementById(`${section}FilterPanel`);
+        panel.style.display = panel.style.display === 'none' ? 'flex' : 'none';
+      });
     });
 
     ['moviesSortSelect', 'moviesFilterSelect', 'moviesGenreSelect'].forEach((id) => {
@@ -336,35 +330,23 @@ class JellyfinSidebar {
       document.getElementById(id).addEventListener('change', () => this.loadMusic());
     });
 
-    // Episode selection
+    // Albums, Artists or Songs: the switch sets the select the list reads.
+    document.querySelectorAll('#musicViewSwitch .view-switch-btn').forEach((segment) => {
+      segment.addEventListener('click', () => {
+        const select = document.getElementById('musicViewSelect');
+        if (select.value === segment.dataset.view) return;
+        select.value = segment.dataset.view;
+        select.dispatchEvent(new window.Event('change'));
+      });
+    });
+
+    // A series page's season picker. Its play, album and Open in Jellyfin
+    // buttons are drawn with the page and bound there.
     document.getElementById('seasonSelect').addEventListener('change', (e) => {
       this.loadEpisodes(e.target.value);
     });
 
-    document.getElementById('playEpisodeBtn').addEventListener('click', () => {
-      this.playSelectedEpisode();
-    });
-
-    document.getElementById('openEpisodeInJellyfinBtn').addEventListener('click', () => {
-      this.openSelectedEpisodeInJellyfin();
-    });
-
-    document.getElementById('cancelEpisodeBtn').addEventListener('click', () => {
-      this.hideEpisodeSelection();
-    });
-
-    // Album tracks selection
-    document.getElementById('playAllTracksBtn').addEventListener('click', () => {
-      this.playAllAlbumTracks();
-    });
-
-    document.getElementById('openAlbumInJellyfinBtn').addEventListener('click', () => {
-      this.openAlbumInJellyfin();
-    });
-
-    document.getElementById('cancelAlbumTracksBtn').addEventListener('click', () => {
-      this.hideAlbumTracks();
-    });
+    this.setupViewControls();
 
     // Enter submits from any field of the form it belongs to
     const submitOnEnter = (id, submit) => {
@@ -388,6 +370,10 @@ class JellyfinSidebar {
     tabButtons.forEach((button) => {
       button.addEventListener('click', () => {
         const tabName = button.dataset.tab;
+        // A tab leaves any open page for its list.
+        this.closeDetail({ restore: false });
+        this.closeAccountPanel();
+        document.getElementById('mainContent').style.display = this.currentUser ? 'block' : 'none';
 
         // Update active button
         tabButtons.forEach((btn) => btn.classList.remove('active'));
@@ -397,16 +383,28 @@ class JellyfinSidebar {
         tabContents.forEach((content) => content.classList.remove('active'));
         document.getElementById(tabName + 'Tab').classList.add('active');
 
-        // Load content if needed
+        // A list already shown stays as it is, scrolled pages included;
+        // Home only quietly refreshes what watching changes.
+        const shown = (id) => Boolean(document.querySelector(`#${id} .media-item`));
         if (tabName === 'home' && this.currentUser) {
-          this.loadHomeTab();
+          if (shown('recentList')) {
+            this.loadContinueWatching({ silent: true });
+            this.loadNextUp({ silent: true });
+          } else {
+            this.loadHomeTab();
+          }
         } else if (tabName === 'movies' && this.currentUser) {
-          this.loadMovies();
+          if (!shown('moviesList')) this.loadMovies();
         } else if (tabName === 'series' && this.currentUser) {
-          this.loadSeries();
+          if (!shown('seriesList')) this.loadSeries();
         } else if (tabName === 'music' && this.currentUser) {
-          this.loadMusic();
+          if (!shown('musicList')) this.loadMusic();
+        } else if (tabName === 'search') {
+          const input = document.getElementById('searchInput');
+          input.focus();
+          input.select();
         }
+        this.scrollToTop();
       });
     });
   }
@@ -556,6 +554,7 @@ class JellyfinSidebar {
 
 Object.assign(JellyfinSidebar.prototype, window.createSidebarAuthServerMethods(debugLog, t));
 Object.assign(JellyfinSidebar.prototype, window.createSidebarMediaMethods(debugLog, t));
+Object.assign(JellyfinSidebar.prototype, window.createSidebarViewMethods(debugLog, t));
 
 // Expose for main plugin communication
 window.JellyfinSidebar = JellyfinSidebar;

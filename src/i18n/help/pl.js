@@ -18,7 +18,7 @@
     'Otwarcie linku Jellyfin zawierającego klucz API (np. linku do pobrania) również dodaje ten serwer i loguje, chyba że opcja <strong>Loguj z linków Jellyfin</strong> jest wyłączona.',
   'help.browse.title': 'Przeglądanie i odtwarzanie',
   'help.browse.1':
-    'Wybierz film, odcinek lub utwór, aby go odtworzyć. Wyszukiwanie, Kontynuuj oglądanie, biblioteki, ulubione i albumy muzyczne są w przeglądarce; odtworzenie albumu dodaje do kolejki wszystkie jego utwory.',
+    'Karty Kontynuuj oglądanie i Do obejrzenia odtwarzają się jednym kliknięciem. Film, serial lub album najpierw otwiera swoją stronę: kliknij tam <strong>Odtwórz</strong> albo kliknij odcinek lub utwór. Wyszukiwanie, Kontynuuj oglądanie, biblioteki, ulubione i albumy muzyczne są w przeglądarce; odtworzenie albumu dodaje do kolejki wszystkie jego utwory.',
   'help.browse.2':
     'Domyślnie każde wideo otwiera się w nowym oknie IINA, aby można było dalej przeglądać. Wyłącz <strong>Otwieraj multimedia w nowym oknie IINA</strong>, aby odtwarzać w bieżącym.',
   'help.browse.3':

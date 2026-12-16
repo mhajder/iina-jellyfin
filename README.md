@@ -36,12 +36,14 @@ A comprehensive IINA plugin that provides Jellyfin media server integration, inc
 - **Secure authentication**: Login with username/password or use Quick Connect (Jellyfin's QR-code alternative)
 - **Persistent sessions**: Credentials stored permanently until manually removed
 - **Server management**: Easily add/remove servers and view saved server connections in the sidebar
-- **Recent items browser**: Browse recently added movies and TV shows
+- **Home**: Continue Watching and Up Next as wide cards that play in one click, then Recently Added
+- **Artwork-first library**: Poster grids for movies and TV series, detail pages with backdrop, overview, rating, runtime and genres
+- **Responsive layout**: A left navigation column in the Jellyfin Browser window; a compact tab bar in the narrow player sidebar
 - **Music library browser**: Browse your music library by albums, artists, or songs with album artwork
 - **Album track listing**: View and play individual tracks from any album
 - **Search functionality**: Search your Jellyfin library for specific content
 - **Advanced filtering & sorting**: Sort by name, date added, release date, or rating; filter by watch status, favorites, and genre
-- **Series episode selection**: Browse seasons and episodes for TV shows
+- **Series episode selection**: A series page shows its next episode as a Play button, and seasons with episode thumbnails, progress and overviews
 - **Episode availability detection**: Unavailable episodes are visually marked and cannot be clicked
 - **Direct playback**: Click to play media directly in IINA
 
@@ -121,7 +123,7 @@ Open the browser sidebar using: View menu → "Show Jellyfin Browser" or press `
 
 Once you have servers saved:
 
-- **View saved servers**: The sidebar shows all saved server connections with their usernames
+- **View saved servers**: Once signed in, click the server and account button (bottom of the navigation column, or top right in the player sidebar) to see all saved server connections with their usernames
 - **Switch servers**: Click any saved server to switch to it
 - **Disconnect**: Click the "Disconnect" button to disconnect without removing the server
 - **Remove server**: Click the "✕" button next to a server to permanently remove it from your saved list
@@ -129,14 +131,15 @@ Once you have servers saved:
 #### Browsing and Playback
 
 1. Browse media in the tabs: Home (Continue Watching, Up Next, Recently Added), Movies, TV Series, Music, or Search
-2. Click any media item to play it in IINA
+2. Click a Continue Watching or Up Next card to play it at once. Click a poster to open its page, then Play (or Resume). On a series page, Play starts the next episode and clicking an episode row plays that episode
 3. Use the player controls or keyboard shortcuts to control playback
 4. Your progress will automatically sync back to Jellyfin
-5. Use the ✓ and ♥ buttons on a card to mark a movie or episode watched or unwatched and to add it to or remove it from your favorites (series, albums, artists and songs have ♥ only)
+5. Go back with the Back button, `Esc` or `Cmd+[`; `Cmd+F` opens Search
+6. Use the ✓ and ♥ buttons on a card to mark a movie or episode watched or unwatched and to add it to or remove it from your favorites (series, albums, artists and songs have ♥ only)
 
 ##### Music Library
 
-The Music tab provides three views for browsing your music collection:
+The Music tab provides three views for browsing your music collection, chosen with the Albums / Artists / Songs switch next to its title:
 
 **View Modes:**
 

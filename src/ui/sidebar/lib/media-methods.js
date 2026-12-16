@@ -17,6 +17,11 @@ window.createSidebarMediaMethods = function createSidebarMediaMethods(debugLog, 
   const state = (cls, key, params) => `<div class="${cls}">${escapeText(t(key, params))}</div>`;
   // A placeholder entry of a select, with no value.
   const placeholderOption = (key) => `<option value="">${escapeText(t(key))}</option>`;
+  // An icon from the page's sprite (index.html).
+  const icon = (name) => `<svg class="icon" aria-hidden="true"><use href="#i-${name}"></use></svg>`;
+  const hasNumber = (value) => value !== undefined && value !== null;
+  // Types that play by themselves; the rest open a page or a list.
+  const PLAYABLE_TYPES = ['Movie', 'Episode', 'Video', 'Audio', 'MusicVideo'];
 
   return {
     /**
@@ -93,6 +98,7 @@ window.createSidebarMediaMethods = function createSidebarMediaMethods(debugLog, 
       // flight was asked of the previous server or session.
       this.invalidatePendingRequests();
       document.getElementById('mainContent').style.display = 'block';
+      if (document.body) document.body.classList.add('signed-in');
       this.scrollToTop();
       this.loadGenres();
       this.loadMusicGenres();
@@ -140,11 +146,11 @@ window.createSidebarMediaMethods = function createSidebarMediaMethods(debugLog, 
     },
 
     hideMainContent() {
-      // Both helpers return to the media list by default; here the whole
-      // content area is going away, so they must not show it again.
-      this.hideEpisodeSelection(false);
-      this.hideAlbumTracks(false);
+      // The whole content area is going away, so an open page must not show
+      // the lists again when it closes.
+      this.closeDetail({ restore: false });
       document.getElementById('mainContent').style.display = 'none';
+      if (document.body) document.body.classList.remove('signed-in');
     },
 
     /**
@@ -174,6 +180,7 @@ window.createSidebarMediaMethods = function createSidebarMediaMethods(debugLog, 
         'seriesList',
         'musicList',
         'searchResults',
+        'artistAlbumsList',
       ];
       for (const id of listIds) {
         const el = document.getElementById(id);
@@ -595,12 +602,12 @@ window.createSidebarMediaMethods = function createSidebarMediaMethods(debugLog, 
       }
 
       if (!append) container.innerHTML = '';
+      const shape = (container.dataset && container.dataset.shape) || 'poster';
       items.forEach((item) => {
-        debugLog('Creating media item element for: ' + item.Name + ' ' + item.Type);
-        const itemEl = this.createMediaItemElement(item);
-        container.appendChild(itemEl);
+        container.appendChild(this.createMediaItemElement(item, shape));
       });
       debugLog('Finished rendering ' + items.length + ' media items');
+      if (typeof this.updateRowArrows === 'function') this.updateRowArrows(container);
     },
 
     renderSearchResults(hints, container) {
@@ -616,29 +623,90 @@ window.createSidebarMediaMethods = function createSidebarMediaMethods(debugLog, 
       });
     },
 
-    getThumbnailUrl(item, maxWidth = 160) {
+    /**
+     * The artwork of a card in its shape: a poster (2:3), a wide still
+     * (16:9) or a square cover. Null when the item has none.
+     */
+    getCardImageUrl(item, shape) {
       if (!this.currentServer) return null;
       const base = this.currentServer.url;
+      const image = (id, type, width) =>
+        `${base}/Items/${encodeURIComponent(id)}/Images/${type}?maxWidth=${width}&quality=90`;
+      const tags = item.ImageTags || {};
+      const backdrops = item.BackdropImageTags || [];
 
-      if (item.Type === 'Episode') {
-        if (item.ImageTags && item.ImageTags.Primary) {
-          return `${base}/Items/${item.Id}/Images/Primary?maxWidth=${maxWidth}&quality=90`;
+      if (shape === 'landscape') {
+        if (item.Type === 'Episode') {
+          if (tags.Primary) return image(item.Id, 'Primary', 640);
+          if (item.ParentThumbItemId) return image(item.ParentThumbItemId, 'Thumb', 640);
+          if (item.ParentBackdropItemId) return image(item.ParentBackdropItemId, 'Backdrop', 640);
+          if (item.SeriesId) return image(item.SeriesId, 'Thumb', 640);
+          return null;
         }
-        if (item.SeriesId) {
-          return `${base}/Items/${item.SeriesId}/Images/Thumb?maxWidth=${maxWidth}&quality=90`;
-        }
+        if (tags.Thumb) return image(item.Id, 'Thumb', 640);
+        if (backdrops.length > 0) return image(item.Id, 'Backdrop', 640);
+        if (tags.Primary) return image(item.Id, 'Primary', 640);
+        return null;
       }
 
-      if (item.ImageTags && item.ImageTags.Thumb) {
-        return `${base}/Items/${item.Id}/Images/Thumb?maxWidth=${maxWidth}&quality=90`;
+      if (item.Type === 'Episode' && item.SeriesId && item.SeriesPrimaryImageTag) {
+        return image(item.SeriesId, 'Primary', 400);
       }
-      if (item.ImageTags && item.ImageTags.Primary) {
-        return `${base}/Items/${item.Id}/Images/Primary?maxWidth=${maxWidth}&quality=90`;
-      }
-      if (item.BackdropImageTags && item.BackdropImageTags.length > 0) {
-        return `${base}/Items/${item.Id}/Images/Backdrop?maxWidth=${maxWidth * 2}&quality=90`;
-      }
+      if (tags.Primary) return image(item.Id, 'Primary', 400);
+      if (item.AlbumId && item.AlbumPrimaryImageTag) return image(item.AlbumId, 'Primary', 400);
       return null;
+    },
+
+    /** "S1:E2" for an episode, or '' when it is not numbered. */
+    episodeCode(item) {
+      if (!hasNumber(item.ParentIndexNumber) || !hasNumber(item.IndexNumber)) return '';
+      return t('sidebar.card.episodeCode', {
+        season: item.ParentIndexNumber,
+        episode: item.IndexNumber,
+      });
+    },
+
+    /** "23m left" for something watched part of the way, else ''. */
+    timeLeft(item) {
+      const position = item.UserData && item.UserData.PlaybackPositionTicks;
+      if (!position || !item.RunTimeTicks || position >= item.RunTimeTicks) return '';
+      return t('sidebar.card.timeLeft', { time: this.formatRuntime(item.RunTimeTicks - position) });
+    },
+
+    /** The years of an item: "2019", or a series' run, "2008–2013" or "2019–". */
+    yearText(item) {
+      const start = item.ProductionYear;
+      if (!start) return '';
+      if (item.Type !== 'Series') return String(start);
+      const end = item.EndDate ? new Date(item.EndDate).getFullYear() : null;
+      if (item.Status === 'Continuing') return `${start}–`;
+      if (end && end !== start) return `${start}–${end}`;
+      return String(start);
+    },
+
+    /**
+     * The two lines under a card. A wide card stands for an episode to go on
+     * with, so the series names it and the episode follows.
+     */
+    cardText(item, shape) {
+      const name = item.Name || t('sidebar.item.unknownTitle');
+      if (item.Type === 'Episode') {
+        const code = this.episodeCode(item);
+        if (shape === 'landscape' && item.SeriesName) {
+          return {
+            title: item.SeriesName,
+            subtitle: [code, name].filter(Boolean).join(' · '),
+          };
+        }
+        return { title: name, subtitle: [item.SeriesName, code].filter(Boolean).join(' · ') };
+      }
+      if (item.Type === 'MusicAlbum') {
+        const artist =
+          item.AlbumArtist || (item.AlbumArtists || []).map((a) => a.Name).join(', ') || '';
+        return { title: name, subtitle: [artist, item.ProductionYear].filter(Boolean).join(' · ') };
+      }
+      if (item.Type === 'MusicArtist') return { title: name, subtitle: '' };
+      return { title: name, subtitle: this.yearText(item) };
     },
 
     /** The item type shown under a title, translated when there is a name for it. */
@@ -680,7 +748,8 @@ window.createSidebarMediaMethods = function createSidebarMediaMethods(debugLog, 
       return kinds
         .map((kind) => {
           const on = this.userDataValue(item, kind);
-          return `<button class="button secondary media-toggle-btn" data-toggle="${kind}" aria-pressed="${on}" title="${this.escapeHtml(this.userDataTitle(kind, on))}">${kind === 'played' ? '✓' : '♥'}</button>`;
+          const label = this.escapeHtml(this.userDataTitle(kind, on));
+          return `<button class="icon-button media-toggle-btn" data-toggle="${kind}" aria-pressed="${on}" title="${label}" aria-label="${label}">${icon(kind === 'played' ? 'check' : 'heart')}</button>`;
         })
         .join('');
     },
@@ -766,6 +835,7 @@ window.createSidebarMediaMethods = function createSidebarMediaMethods(debugLog, 
     renderUserDataToggle(button, kind, on) {
       button.setAttribute('aria-pressed', String(on));
       button.title = this.userDataTitle(kind, on);
+      button.setAttribute('aria-label', button.title);
     },
 
     /**
@@ -810,13 +880,6 @@ window.createSidebarMediaMethods = function createSidebarMediaMethods(debugLog, 
       this.showUserData(data.itemId, { played: data.played, favorite: data.favorite });
     },
 
-    /** The main button of a list item: browse a series, open an album, or play. */
-    selectActionLabel(type) {
-      if (type === 'Series') return t('sidebar.action.browseEpisodes');
-      if (type === 'MusicAlbum') return t('sidebar.action.viewTracks');
-      return t('sidebar.action.play');
-    },
-
     formatRuntime(ticks) {
       if (!ticks) return '';
       const totalMinutes = Math.floor(ticks / 600000000);
@@ -828,154 +891,169 @@ window.createSidebarMediaMethods = function createSidebarMediaMethods(debugLog, 
       return `${minutes}m`;
     },
 
-    createMediaItemElement(item) {
+    /** A song's length the way music apps show it: 3:42, 1:02:05. */
+    formatTrackTime(ticks) {
+      if (!ticks) return '';
+      const total = Math.round(ticks / 10000000);
+      const pad = (value) => String(value).padStart(2, '0');
+      const hours = Math.floor(total / 3600);
+      const minutes = Math.floor((total % 3600) / 60);
+      const seconds = total % 60;
+      return hours > 0 ? `${hours}:${pad(minutes)}:${pad(seconds)}` : `${minutes}:${pad(seconds)}`;
+    },
+
+    /**
+     * A card in a row or a grid. Its art is one big button for the card's
+     * main action; the small tools (Watched, Favorite, Open in Jellyfin)
+     * sit on top of it. shape is the container's: 'poster', 'landscape' or
+     * 'square'. A wide card is something to go on with, so it plays; a
+     * poster opens the item's page.
+     */
+    createMediaItemElement(item, shape = 'poster') {
       const itemEl = document.createElement('div');
-      itemEl.className = 'media-item';
+      itemEl.className = `media-item card card-${shape}`;
       itemEl.dataset.itemId = item.Id;
       itemEl.dataset.itemType = item.Type;
 
-      const title = item.Name || t('sidebar.item.unknownTitle');
-      const year = item.ProductionYear ? ` (${item.ProductionYear})` : '';
-      const type = this.typeLabel(item.Type);
-      const duration = this.formatRuntime(item.RunTimeTicks);
-      const thumbUrl = this.getThumbnailUrl(item);
+      const { title, subtitle } = this.cardText(item, shape);
+      const landscape = shape === 'landscape';
+      const playable = PLAYABLE_TYPES.includes(item.Type);
+      const imageUrl = this.getCardImageUrl(item, shape);
+      const percent = item.UserData && item.UserData.PlayedPercentage;
+      const left = landscape ? this.timeLeft(item) : '';
+      const unplayed = item.UserData && item.UserData.UnplayedItemCount;
+      const resumable = Boolean(item.UserData && item.UserData.PlaybackPositionTicks > 0);
+      const verb = t(resumable ? 'sidebar.action.resume' : 'sidebar.action.play');
+      // A wide card plays at once, so its name says what will play.
+      const mainLabel = landscape
+        ? `${verb}: ${[title, subtitle].filter(Boolean).join(', ')}`
+        : item.Type === 'Audio'
+          ? `${t('sidebar.action.play')}: ${title}`
+          : [title, subtitle].filter(Boolean).join(', ');
+      const esc = (value) => this.escapeHtml(value);
 
-      let subtitle = '';
-      if (item.Type === 'Episode' && item.SeriesName) {
-        // ?? not ||: specials are season 0, and episode 0 exists too
-        const season = item.ParentIndexNumber ?? '?';
-        const episode = item.IndexNumber ?? '?';
-        subtitle = `${item.SeriesName} - S${season}E${episode}`;
-      } else if (item.Type === 'Series') {
-        subtitle = t('sidebar.item.tvSeries');
-      } else if (item.Type === 'Movie') {
-        subtitle = t('sidebar.item.movie');
-      } else if (item.Type === 'MusicAlbum') {
-        subtitle = item.AlbumArtist || t('sidebar.item.album');
-      } else if (item.Type === 'Audio') {
-        const artist = item.AlbumArtist || item.Artists?.join(', ') || '';
-        const album = item.Album || '';
-        subtitle = [artist, album].filter(Boolean).join(' — ');
-      }
-
-      const thumbHtml = thumbUrl
-        ? `<div class="thumb-wrapper">
-           <img class="list-thumb" src="${this.escapeHtml(thumbUrl)}" loading="lazy" alt="" onerror="this.parentElement.classList.add('thumb-fallback'); this.style.display='none';" />
-           <div class="play-overlay">&#9654;</div>
-         </div>`
-        : `<div class="thumb-wrapper thumb-fallback"><div class="play-overlay">&#9654;</div></div>`;
+      const imageHtml = imageUrl
+        ? `<img class="card-img" src="${esc(imageUrl)}" loading="lazy" alt="" onerror="this.parentElement.classList.add('no-art'); this.remove();" />`
+        : '';
+      const progressHtml =
+        percent > 0 && !(item.UserData && item.UserData.Played)
+          ? `<div class="card-progress"><span style="width: ${Math.min(100, Math.max(2, percent))}%"></span></div>`
+          : '';
+      const badgeHtml =
+        item.Type === 'Series' && unplayed > 0
+          ? `<span class="card-badge">${esc(unplayed)}</span>`
+          : this.userDataKinds(item).includes('played')
+            ? `<span class="card-badge card-badge-played">${icon('check')}</span>`
+            : '';
+      const detailsHtml =
+        landscape && (item.Type === 'Movie' || item.SeriesId)
+          ? `<button class="icon-button card-tool media-action-btn" data-action="details" title="${esc(t('sidebar.action.details'))}" aria-label="${esc(t('sidebar.action.details'))}">${icon('info')}</button>`
+          : '';
 
       itemEl.innerHTML = `
-            ${thumbHtml}
-            <div class="list-body">
-                <div class="media-title">${this.escapeHtml(title)}${this.escapeHtml(year)}</div>
-                ${subtitle ? `<div class="media-subtitle">${this.escapeHtml(subtitle)}</div>` : ''}
-                <div class="media-meta">${this.escapeHtml(type)}</div>
-                <div class="media-actions">
-                    <button class="button media-action-btn" data-action="select">
-                        ${this.escapeHtml(this.selectActionLabel(item.Type))}
-                    </button>
-                    <button class="button secondary media-action-btn" data-action="open-jellyfin">
-                        Jellyfin
-                    </button>
-                    ${this.userDataTogglesHtml(item, this.userDataKinds(item))}
-                </div>
-            </div>
-            ${duration ? `<div class="list-duration">${duration}</div>` : ''}
-        `;
+        <div class="card-art${imageUrl ? '' : ' no-art'}">
+          ${imageHtml}
+          <div class="card-fallback" aria-hidden="true">${esc(title)}</div>
+          <button class="card-main media-action-btn" data-action="select" aria-label="${esc(mainLabel)}"></button>
+          ${playable && !landscape ? `<button class="card-play media-action-btn" data-action="play" aria-label="${esc(t('sidebar.action.play'))}: ${esc(title)}">${icon('play')}</button>` : ''}
+          ${landscape ? `<span class="card-play-hint" aria-hidden="true">${icon('play')}</span>` : ''}
+          ${badgeHtml}
+          ${progressHtml}
+          <div class="card-tools">
+            ${this.userDataTogglesHtml(item, this.userDataKinds(item))}
+            ${detailsHtml}
+            <button class="icon-button card-tool media-action-btn" data-action="open-jellyfin" title="${esc(t('sidebar.action.openInJellyfin'))}" aria-label="${esc(t('sidebar.action.openInJellyfin'))}">${icon('external')}</button>
+          </div>
+        </div>
+        <div class="card-text">
+          <div class="media-title" title="${esc(title)}">${esc(title)}</div>
+          ${subtitle ? `<div class="media-subtitle">${esc(subtitle)}</div>` : ''}
+          ${left ? `<div class="media-meta">${esc(left)}</div>` : ''}
+        </div>
+      `;
       this.bindUserDataToggles(itemEl, item);
 
-      const actionButtons = itemEl.querySelectorAll('.media-action-btn');
-      debugLog(`Adding event listeners to ${actionButtons.length} action buttons`);
-      actionButtons.forEach((button, index) => {
-        debugLog(`Setting up button ${index}: ${button.dataset.action}`);
+      const main = () => (landscape ? this.playMedia(item) : this.selectMediaItem(item));
+      itemEl.querySelectorAll('.media-action-btn').forEach((button) => {
         button.addEventListener('click', (e) => {
           e.stopPropagation();
           const action = button.dataset.action;
-          debugLog(`Action button clicked: ${action} for item ${item.Name}`);
-
-          if (action === 'select') {
-            this.selectMediaItem(item);
-          } else if (action === 'open-jellyfin') {
-            this.openInJellyfin(item);
-          }
+          if (action === 'select') main();
+          else if (action === 'play') this.playMedia(item);
+          else if (action === 'details') this.openItemPage(item);
+          else if (action === 'open-jellyfin') this.openInJellyfin(item);
         });
       });
 
-      itemEl.addEventListener('click', () => {
-        debugLog('Media item clicked: ' + JSON.stringify(item));
-        this.selectMediaItem(item);
-      });
+      // The title under the art does the same as the art.
+      itemEl.addEventListener('click', main);
 
       return itemEl;
     },
 
+    /** The page an item belongs to: an episode's series, or the item's own. */
+    openItemPage(item) {
+      if (item.Type === 'Episode' && item.SeriesId) {
+        this.openDetail({ Id: item.SeriesId, Type: 'Series', Name: item.SeriesName });
+      } else {
+        this.openDetail(item);
+      }
+    },
+
+    /** A search result: one row with a small picture, its kind and year. */
     createSearchItemElement(hint) {
       const itemEl = document.createElement('div');
-      itemEl.className = 'media-item';
+      itemEl.className = 'media-item list-row';
       itemEl.dataset.itemId = hint.ItemId;
       itemEl.dataset.itemType = hint.Type;
 
       const title = hint.Name || t('sidebar.item.unknownTitle');
-      const year = hint.ProductionYear ? ` (${hint.ProductionYear})` : '';
-      const type = this.typeLabel(hint.Type);
-      const duration = this.formatRuntime(hint.RunTimeTicks);
+      const detail = [this.typeLabel(hint.Type), hint.ProductionYear, hint.AlbumArtist]
+        .filter(Boolean)
+        .join(' · ');
+      const esc = (value) => this.escapeHtml(value);
 
       let thumbUrl = null;
       if (this.currentServer) {
         const base = this.currentServer.url;
-        if (hint.ThumbImageTag && hint.ThumbImageItemId) {
-          thumbUrl = `${base}/Items/${hint.ThumbImageItemId}/Images/Thumb?maxWidth=160&quality=90`;
-        } else if (hint.PrimaryImageTag) {
+        if (hint.PrimaryImageTag) {
           thumbUrl = `${base}/Items/${hint.ItemId}/Images/Primary?maxWidth=160&quality=90`;
+        } else if (hint.ThumbImageTag && hint.ThumbImageItemId) {
+          thumbUrl = `${base}/Items/${hint.ThumbImageItemId}/Images/Thumb?maxWidth=240&quality=90`;
         } else if (hint.BackdropImageTag && hint.BackdropImageItemId) {
-          thumbUrl = `${base}/Items/${hint.BackdropImageItemId}/Images/Backdrop?maxWidth=320&quality=90`;
+          thumbUrl = `${base}/Items/${hint.BackdropImageItemId}/Images/Backdrop?maxWidth=240&quality=90`;
         }
       }
-
-      const thumbHtml = thumbUrl
-        ? `<div class="thumb-wrapper">
-           <img class="list-thumb" src="${this.escapeHtml(thumbUrl)}" loading="lazy" alt="" onerror="this.parentElement.classList.add('thumb-fallback'); this.style.display='none';" />
-           <div class="play-overlay">&#9654;</div>
-         </div>`
-        : `<div class="thumb-wrapper thumb-fallback"><div class="play-overlay">&#9654;</div></div>`;
+      const shape = ['MusicAlbum', 'Audio', 'MusicArtist'].includes(hint.Type)
+        ? 'square'
+        : 'poster';
 
       itemEl.innerHTML = `
-            ${thumbHtml}
-            <div class="list-body">
-                <div class="media-title">${this.escapeHtml(title)}${this.escapeHtml(year)}</div>
-                <div class="media-meta">${this.escapeHtml(type)}</div>
-                <div class="media-actions">
-                    <button class="button search-action-btn" data-action="select">
-                        ${this.escapeHtml(this.selectActionLabel(hint.Type))}
-                    </button>
-                    <button class="button secondary search-action-btn" data-action="open-jellyfin">
-                        ${this.escapeHtml(t('sidebar.action.openInJellyfin'))}
-                    </button>
-                </div>
-            </div>
-            ${duration ? `<div class="list-duration">${duration}</div>` : ''}
-        `;
+        <div class="row-thumb row-thumb-${shape}${thumbUrl ? '' : ' no-art'}">
+          ${thumbUrl ? `<img src="${esc(thumbUrl)}" loading="lazy" alt="" onerror="this.parentElement.classList.add('no-art'); this.remove();" />` : ''}
+        </div>
+        <div class="row-text">
+          <div class="media-title">${esc(title)}</div>
+          ${detail ? `<div class="media-subtitle">${esc(detail)}</div>` : ''}
+        </div>
+        <button class="row-main search-action-btn" data-action="select" aria-label="${esc(title)}"></button>
+        <div class="row-tools">
+          <button class="icon-button card-tool search-action-btn" data-action="open-jellyfin" title="${esc(t('sidebar.action.openInJellyfin'))}" aria-label="${esc(t('sidebar.action.openInJellyfin'))}">${icon('external')}</button>
+        </div>
+      `;
 
-      const actionButtons = itemEl.querySelectorAll('.search-action-btn');
-      debugLog(`Adding event listeners to ${actionButtons.length} search action buttons`);
-      actionButtons.forEach((button, index) => {
-        debugLog(`Setting up search button ${index}: ${button.dataset.action}`);
+      itemEl.querySelectorAll('.search-action-btn').forEach((button) => {
         button.addEventListener('click', (e) => {
           e.stopPropagation();
-          const action = button.dataset.action;
-          debugLog(`Search action button clicked: ${action} for item ${hint.Name}`);
-
-          if (action === 'select') {
+          if (button.dataset.action === 'select') {
             this.selectSearchItem(hint);
-          } else if (action === 'open-jellyfin') {
-            const searchItem = {
+          } else if (button.dataset.action === 'open-jellyfin') {
+            this.openInJellyfin({
               Id: hint.ItemId,
               Type: hint.Type,
               Name: hint.Name,
               ProductionYear: hint.ProductionYear,
-            };
-            this.openInJellyfin(searchItem);
+            });
           }
         });
       });
@@ -987,34 +1065,22 @@ window.createSidebarMediaMethods = function createSidebarMediaMethods(debugLog, 
       return itemEl;
     },
 
+    /**
+     * Choose an item: a movie, series, album or artist opens its page;
+     * anything that plays by itself plays.
+     */
     selectMediaItem(item) {
       debugLog('selectMediaItem called', {
         id: item?.Id,
         type: item?.Type,
         name: item?.Name,
       });
-      this.selectedItem = item;
       // A search result still being looked up must not replace this choice.
       this.nextRequestId('searchItem');
 
-      document.querySelectorAll('.media-item').forEach((el) => el.classList.remove('selected'));
-      // The item is not always on screen (e.g. selected from search results)
-      // Escaped so an id with a quote or backslash cannot break the selector.
-      const quotedId = String(item.Id).replace(/["\\]/g, '\\$&');
-      // Episode rows carry the id too; only a card is selected here.
-      const selectedEl = document.querySelector(`.media-item[data-item-id="${quotedId}"]`);
-      if (selectedEl) {
-        selectedEl.classList.add('selected');
-      }
-
-      if (item.Type === 'Series') {
-        debugLog('Item is a Series, showing episode selection');
-        this.showEpisodeSelection(item);
-      } else if (item.Type === 'MusicAlbum') {
-        debugLog('Item is a MusicAlbum, showing album tracks');
-        this.showAlbumTracks(item);
+      if (['Series', 'Movie', 'Video', 'MusicAlbum', 'MusicArtist', 'BoxSet'].includes(item.Type)) {
+        this.openDetail(item);
       } else {
-        debugLog('Item is not a Series or Album, playing media: ' + item.Type);
         this.playMedia(item);
       }
     },
@@ -1055,33 +1121,29 @@ window.createSidebarMediaMethods = function createSidebarMediaMethods(debugLog, 
       }
     },
 
+    /**
+     * The episodes of a series page. Its seasons and its Next Up are asked
+     * together: the page opens on the season of the episode to watch next,
+     * which the page's main button plays. A series with no Next Up opens on
+     * its first numbered season and has no main button.
+     */
     async showEpisodeSelection(series) {
+      const episodeList = document.getElementById('episodeList');
+      const seasonSelect = document.getElementById('seasonSelect');
       document.getElementById('episodeSection').style.display = 'block';
-      document.getElementById('mainContent').style.display = 'none';
-
-      // Clear stale episodes and reset state from any previously viewed series
-      document.getElementById('episodeList').innerHTML = state(
-        'loading',
-        'sidebar.episodes.selectSeason'
-      );
+      episodeList.innerHTML = state('loading', 'sidebar.episodes.loading');
       this.selectedEpisode = null;
       this.selectedSeason = null;
-      document.getElementById('playEpisodeBtn').disabled = true;
-      document.getElementById('openEpisodeInJellyfinBtn').disabled = true;
+      this.renderEpisodeTarget();
       // A slower response for a series viewed before this one must not fill
       // the season list, and its episodes must not land under this series.
       const requestId = this.nextRequestId('seasons');
       this.nextRequestId('episodes');
-      // The previous series' seasons must not be pickable while these load.
-      document.getElementById('seasonSelect').innerHTML = placeholderOption(
-        'sidebar.episodes.loadingSeasons'
-      );
+      seasonSelect.innerHTML = placeholderOption('sidebar.episodes.loadingSeasons');
+      seasonSelect.disabled = true;
 
       try {
-        const params = new URLSearchParams({
-          userId: this.currentUser.Id,
-        });
-
+        const params = new URLSearchParams({ userId: this.currentUser.Id });
         const seasonsRequest = this.getHttpClient().get(
           `${this.currentServer.url}/Shows/${series.Id}/Seasons?${params.toString()}`,
           {
@@ -1090,63 +1152,57 @@ window.createSidebarMediaMethods = function createSidebarMediaMethods(debugLog, 
             },
           }
         );
-        // Asked alongside the seasons so the series can open on the season of
-        // the episode to watch next. Without it the viewer picks the season.
-        // It never rejects, and the seasons are listed without waiting for it.
-        const nextUpRequest = this.fetchNextUpEpisode(series.Id);
-
-        const response = await seasonsRequest;
+        // Never rejects: without it the page only lacks its main button.
+        const [response, nextUp] = await Promise.all([
+          seasonsRequest,
+          this.fetchNextUpEpisode(series.Id),
+        ]);
 
         if (!this.isLatestRequest('seasons', requestId)) return;
 
-        const seasonSelect = document.getElementById('seasonSelect');
-        seasonSelect.innerHTML = placeholderOption('sidebar.episodes.selectSeasonPrompt');
+        // Jellyfin can send null for an unnumbered season. It is listed by
+        // name rather than as "Season null", and not hidden, or its episodes
+        // could not be reached at all.
+        const label = (season) =>
+          hasNumber(season.IndexNumber)
+            ? t('sidebar.episodes.season', { number: season.IndexNumber })
+            : season.Name;
+        const seasons = ((response.data && response.data.Items) || []).filter(label);
 
-        if (response.data && response.data.Items) {
-          response.data.Items.forEach((season) => {
-            // Jellyfin can send null for an unnumbered season. It is listed by
-            // name rather than as "Season null", and not hidden, or its
-            // episodes could not be reached at all.
-            const isNumbered = season.IndexNumber !== undefined && season.IndexNumber !== null;
-            const label = isNumbered
-              ? t('sidebar.episodes.season', { number: season.IndexNumber })
-              : season.Name;
-            if (!label) return;
-            const option = document.createElement('option');
-            option.value = season.Id;
-            option.textContent = label;
-            seasonSelect.appendChild(option);
-          });
+        if (seasons.length === 0) {
+          seasonSelect.innerHTML = placeholderOption('sidebar.episodes.noSeasons');
+          episodeList.innerHTML = state('empty-state', 'sidebar.episodes.none');
+          return;
         }
 
-        const nextUp = await nextUpRequest;
-        // Another series was opened, or the viewer already picked a season.
-        if (!this.isLatestRequest('seasons', requestId) || seasonSelect.value) return;
+        seasonSelect.innerHTML = '';
+        seasons.forEach((season) => {
+          const option = document.createElement('option');
+          option.value = season.Id;
+          option.textContent = label(season);
+          seasonSelect.appendChild(option);
+        });
+        seasonSelect.disabled = false;
 
-        const nextSeasonId = nextUp && nextUp.SeasonId;
-        const isListed = Array.from(seasonSelect.children).some(
-          (option) => option.value === nextSeasonId
-        );
-        if (nextSeasonId && isListed) {
-          seasonSelect.value = nextSeasonId;
-          await this.loadEpisodes(nextSeasonId, { selectEpisodeId: nextUp.Id });
-        }
+        this.selectedEpisode = nextUp || null;
+        this.renderEpisodeTarget();
+
+        const target = nextUp && seasons.find((season) => season.Id === nextUp.SeasonId);
+        const opening = target || seasons.find((season) => season.IndexNumber >= 1) || seasons[0];
+        seasonSelect.value = opening.Id;
+        await this.loadEpisodes(opening.Id);
       } catch (error) {
         if (!this.isLatestRequest('seasons', requestId)) return;
         debugLog('Error loading seasons:', error);
-        document.getElementById('seasonSelect').innerHTML = placeholderOption(
-          'sidebar.episodes.noSeasons'
-        );
-        document.getElementById('episodeList').innerHTML = state(
-          'error',
-          'sidebar.episodes.seasonsFailed'
-        );
+        seasonSelect.innerHTML = placeholderOption('sidebar.episodes.noSeasons');
+        episodeList.innerHTML = state('error', 'sidebar.episodes.seasonsFailed');
       }
     },
 
     /**
-     * The episode Jellyfin's Next Up offers for one series, or null. A failed
-     * request is null too: it only decides which season opens first.
+     * The episode Jellyfin's Next Up offers for one series, or null when it
+     * has none. A failed request gives undefined, so a quiet refresh can keep
+     * what it showed.
      */
     async fetchNextUpEpisode(seriesId) {
       try {
@@ -1154,6 +1210,7 @@ window.createSidebarMediaMethods = function createSidebarMediaMethods(debugLog, 
           UserId: this.currentUser.Id,
           SeriesId: seriesId,
           Limit: 1,
+          Fields: 'UserData,RunTimeTicks,MediaSources,LocationType',
         });
         const response = await this.getHttpClient().get(
           `${this.currentServer.url}/Shows/NextUp?${params.toString()}`,
@@ -1167,20 +1224,44 @@ window.createSidebarMediaMethods = function createSidebarMediaMethods(debugLog, 
         return (Array.isArray(items) && items[0]) || null;
       } catch (error) {
         debugLog('Error loading the next episode of the series:', error);
-        return null;
+        return undefined;
       }
+    },
+
+    /**
+     * Show the episode to watch next: the series page's main button names it
+     * ("Play S2:E4", "Resume S2:E4") and its row is marked Up Next. Hidden
+     * when there is none.
+     */
+    renderEpisodeTarget() {
+      const episode = this.selectedEpisode;
+      document.querySelectorAll('.episode-item').forEach((row) => {
+        row.classList.toggle('selected', Boolean(episode) && row.dataset.episodeId === episode.Id);
+      });
+      const button = document.getElementById('playEpisodeBtn');
+      if (!button) return;
+      button.style.display = episode ? '' : 'none';
+      if (!episode) return;
+      const target = this.episodeCode(episode) || episode.Name || '';
+      const resume = episode.UserData && episode.UserData.PlaybackPositionTicks > 0;
+      const text = t(resume ? 'sidebar.action.resumeTarget' : 'sidebar.action.playTarget', {
+        target,
+      });
+      const labelEl = button.querySelector('.label');
+      if (labelEl) labelEl.textContent = text;
+      else button.textContent = text;
+      button.title = this.mediaTitle(episode);
     },
 
     clearEpisodeSelection() {
       this.selectedEpisode = null;
-      document.getElementById('playEpisodeBtn').disabled = true;
-      document.getElementById('openEpisodeInJellyfinBtn').disabled = true;
+      this.renderEpisodeTarget();
     },
 
     /**
-     * Quietly reload what the browser shows, after it was out of view: the
-     * open season's episodes, keeping the selected one, or else the Home
-     * tab's Continue Watching and Next Up rows.
+     * Quietly reload what the browser shows, after it was out of view: on a
+     * series page its episode to watch next and the open season's episodes,
+     * or else the Home tab's Continue Watching and Next Up rows.
      */
     async refreshVisibleContent() {
       if (!this.currentServer || !this.currentUser) return;
@@ -1188,14 +1269,22 @@ window.createSidebarMediaMethods = function createSidebarMediaMethods(debugLog, 
       const episodeSection = document.getElementById('episodeSection');
       if (episodeSection && episodeSection.style.display === 'block') {
         const seasonId = document.getElementById('seasonSelect').value;
-        if (!seasonId) return;
-        debugLog('Refreshing the episode list after the browser was shown again');
-        // The selected episode is kept: loadEpisodes reads it when the list
-        // arrives, so a pick made meanwhile is the one kept.
+        const series = this.selectedItem;
+        if (!seasonId || !series) return;
+        debugLog('Refreshing the series page after the browser was shown again');
+        const nextUp = await this.fetchNextUpEpisode(series.Id);
+        if (this.selectedItem !== series) return;
+        if (nextUp !== undefined) {
+          this.selectedEpisode = nextUp;
+          this.renderEpisodeTarget();
+        }
+        // Another season picked meanwhile has loaded its own episodes.
+        if (document.getElementById('seasonSelect').value !== seasonId) return;
         await this.loadEpisodes(seasonId, { silent: true });
         return;
       }
 
+      if (this.isDetailOpen && this.isDetailOpen()) return;
       const activeTab = document.querySelector('.tab-button.active');
       if (!activeTab || activeTab.dataset.tab !== 'home') return;
       debugLog('Refreshing the Home tab after the browser was shown again');
@@ -1205,48 +1294,34 @@ window.createSidebarMediaMethods = function createSidebarMediaMethods(debugLog, 
       ]);
     },
 
-    selectEpisodeRow(episodeEl, episode) {
-      document.querySelectorAll('.episode-item').forEach((el) => el.classList.remove('selected'));
-      episodeEl.classList.add('selected');
-      this.selectedEpisode = episode;
-      document.getElementById('playEpisodeBtn').disabled = false;
-      document.getElementById('openEpisodeInJellyfinBtn').disabled = false;
-    },
-
     /**
-     * List a season's episodes. `selectEpisodeId` selects that episode once
-     * listed, if it can be played. `silent` reloads the list in place: no
-     * loading state, and a failure keeps the episodes already shown.
+     * List a season's episodes; a click on one plays it. `silent` reloads
+     * the list in place: no loading state, and a failure keeps the episodes
+     * already shown.
      */
-    async loadEpisodes(seasonId, { selectEpisodeId = null, silent = false } = {}) {
-      // Another season (or a fresh list) shows no selected row, so an episode
-      // picked before must not stay playable from the Play button.
-      if (!silent && !selectEpisodeId) this.clearEpisodeSelection();
-
+    async loadEpisodes(seasonId, { silent = false } = {}) {
+      const episodeList = document.getElementById('episodeList');
       if (!seasonId) {
-        document.getElementById('episodeList').innerHTML = state(
-          'loading',
-          'sidebar.episodes.selectSeason'
-        );
+        episodeList.innerHTML = state('loading', 'sidebar.episodes.selectSeason');
         return;
       }
 
       if (silent && this.isLoadPending('episodes')) return;
 
-      const episodeList = document.getElementById('episodeList');
       if (!silent) episodeList.innerHTML = state('loading', 'sidebar.episodes.loading');
       const requestId = this.startLoad('episodes');
+      const series = this.selectedItem;
 
       try {
         const params = new URLSearchParams({
           userId: this.currentUser.Id,
           seasonId: seasonId,
           fields:
-            'MediaSources,Path,LocationType,IsFolder,CanDownload,UserData,BasicSyncInfo,RunTimeTicks,ImageTags',
+            'MediaSources,Path,LocationType,IsFolder,CanDownload,UserData,BasicSyncInfo,RunTimeTicks,ImageTags,Overview,PremiereDate',
         });
 
         const response = await this.getHttpClient().get(
-          `${this.currentServer.url}/Shows/${this.selectedItem.Id}/Episodes?${params.toString()}`,
+          `${this.currentServer.url}/Shows/${series.Id}/Episodes?${params.toString()}`,
           {
             headers: {
               Authorization: this.buildAuthorizationHeader(this.currentServer.accessToken),
@@ -1257,84 +1332,25 @@ window.createSidebarMediaMethods = function createSidebarMediaMethods(debugLog, 
         if (!this.isLatestRequest('episodes', requestId)) return;
         if (silent && !(await this.mayRenderQuietly('episodes', requestId))) return;
 
-        // A quiet reload keeps whatever is selected now, which may have been
-        // picked while the request was out.
-        if (silent) selectEpisodeId = this.selectedEpisode ? this.selectedEpisode.Id : null;
-
-        if (response.data && response.data.Items && response.data.Items.length > 0) {
-          episodeList.innerHTML = '';
-          let selectedEl = null;
-          response.data.Items.forEach((episode) => {
-            const episodeEl = document.createElement('div');
-            const isAvailable = this.isEpisodeAvailable(episode);
-
-            episodeEl.className = `episode-item ${!isAvailable ? 'unavailable' : ''}`;
-            episodeEl.dataset.episodeId = episode.Id;
-            // Lets a Watched or Favorite change elsewhere find this row too.
-            episodeEl.dataset.itemId = episode.Id;
-            episodeEl.dataset.available = isAvailable.toString();
-
-            const episodeNum = episode.IndexNumber ?? '?';
-            const title = episode.Name || t('sidebar.episodes.episode', { number: episodeNum });
-            const duration = this.formatRuntime(episode.RunTimeTicks);
-
-            let episodeThumbUrl = null;
-            if (this.currentServer) {
-              const base = this.currentServer.url;
-              if (episode.ImageTags && episode.ImageTags.Primary) {
-                episodeThumbUrl = `${base}/Items/${episode.Id}/Images/Primary?maxWidth=120&quality=90`;
-              } else if (this.selectedItem && this.selectedItem.Id) {
-                episodeThumbUrl = `${base}/Items/${this.selectedItem.Id}/Images/Thumb?maxWidth=120&quality=90`;
-              }
-            }
-
-            const episodeThumbHtml = episodeThumbUrl
-              ? `<div class="ep-thumb-wrapper">
-                 <img class="ep-thumb" src="${this.escapeHtml(episodeThumbUrl)}" loading="lazy" alt="" onerror="this.parentElement.classList.add('thumb-fallback'); this.style.display='none';" />
-               </div>`
-              : `<div class="ep-thumb-wrapper thumb-fallback"></div>`;
-
-            const availabilityIcon = isAvailable
-              ? ''
-              : ` <span class="unavailable-icon" title="${this.escapeHtml(
-                  t('sidebar.episodes.unavailableShort')
-                )}">⚠️</span>`;
-
-            episodeEl.innerHTML = `
-            ${episodeThumbHtml}
-            <div class="ep-body">
-              <span class="ep-title">${this.escapeHtml(episodeNum)}. ${this.escapeHtml(title)}${availabilityIcon}</span>
-            </div>
-            ${duration ? `<span class="ep-duration">${duration}</span>` : ''}
-            <span class="ep-toggles">${this.userDataTogglesHtml(episode, ['played', 'favorite'])}</span>
-          `;
-            // A virtual episode can be marked too, as in Jellyfin itself.
-            this.bindUserDataToggles(episodeEl, episode);
-
-            if (isAvailable) {
-              episodeEl.addEventListener('click', () => this.selectEpisodeRow(episodeEl, episode));
-            } else {
-              episodeEl.style.cursor = 'not-allowed';
-              episodeEl.title = t('sidebar.episodes.unavailable');
-            }
-
-            episodeList.appendChild(episodeEl);
-            if (selectEpisodeId && episode.Id === selectEpisodeId && isAvailable) {
-              selectedEl = episodeEl;
-              this.selectEpisodeRow(episodeEl, episode);
-            }
-          });
-          if (selectEpisodeId && !selectedEl) {
-            // The episode to select is gone or can no longer be played.
-            this.clearEpisodeSelection();
-          } else if (selectedEl && !silent && typeof selectedEl.scrollIntoView === 'function') {
-            selectedEl.scrollIntoView({ block: 'nearest' });
-          }
-        } else {
+        const episodes = (response.data && response.data.Items) || [];
+        if (episodes.length === 0) {
           episodeList.innerHTML = state('empty-state', 'sidebar.episodes.none');
-          // No row is left to show a selection, so nothing may stay playable.
-          this.clearEpisodeSelection();
+          return;
         }
+
+        episodeList.innerHTML = '';
+        episodes.forEach((episode) => {
+          episodeList.appendChild(this.createEpisodeElement(episode, series));
+          // The target cannot be played after all (only metadata is left).
+          if (
+            this.selectedEpisode &&
+            this.selectedEpisode.Id === episode.Id &&
+            !this.isEpisodeAvailable(episode)
+          ) {
+            this.selectedEpisode = null;
+          }
+        });
+        this.renderEpisodeTarget();
       } catch (error) {
         debugLog('Error loading episodes:', error);
         if (!this.isLatestRequest('episodes', requestId) || silent) return;
@@ -1344,6 +1360,73 @@ window.createSidebarMediaMethods = function createSidebarMediaMethods(debugLog, 
       }
     },
 
+    /** One episode row: still, number and title, length, a short overview. */
+    createEpisodeElement(episode, series) {
+      const episodeEl = document.createElement('div');
+      const isAvailable = this.isEpisodeAvailable(episode);
+      const esc = (value) => this.escapeHtml(value);
+
+      episodeEl.className = `episode-item${isAvailable ? '' : ' unavailable'}`;
+      episodeEl.dataset.episodeId = episode.Id;
+      // Lets a Watched or Favorite change elsewhere find this row too.
+      episodeEl.dataset.itemId = episode.Id;
+      episodeEl.dataset.available = isAvailable.toString();
+
+      const number = episode.IndexNumber ?? '';
+      const title =
+        episode.Name || t('sidebar.episodes.episode', { number: episode.IndexNumber ?? '?' });
+      const meta = [
+        this.formatRuntime(episode.RunTimeTicks),
+        this.timeLeft(episode),
+        isAvailable ? '' : t('sidebar.episodes.unavailableShort'),
+      ].filter(Boolean);
+      const percent = episode.UserData && episode.UserData.PlayedPercentage;
+
+      let thumbUrl = null;
+      if (this.currentServer) {
+        const base = this.currentServer.url;
+        if (episode.ImageTags && episode.ImageTags.Primary) {
+          thumbUrl = `${base}/Items/${episode.Id}/Images/Primary?maxWidth=400&quality=90`;
+        } else if (series && series.Id) {
+          thumbUrl = `${base}/Items/${series.Id}/Images/Thumb?maxWidth=400&quality=90`;
+        }
+      }
+
+      episodeEl.innerHTML = `
+        <div class="ep-thumb${thumbUrl ? '' : ' no-art'}">
+          ${thumbUrl ? `<img class="ep-img" src="${esc(thumbUrl)}" loading="lazy" alt="" onerror="this.parentElement.classList.add('no-art'); this.remove();" />` : ''}
+          ${isAvailable ? `<span class="ep-play" aria-hidden="true">${icon('play')}</span>` : ''}
+          ${percent > 0 && !(episode.UserData && episode.UserData.Played) ? `<div class="card-progress"><span style="width: ${Math.min(100, Math.max(2, percent))}%"></span></div>` : ''}
+        </div>
+        <div class="ep-body">
+          <div class="ep-head">
+            <span class="ep-title">${number !== '' ? `<span class="ep-number">${esc(number)}</span>` : ''}${esc(title)}</span>
+            <span class="ep-pill">${esc(t('sidebar.home.upNext'))}</span>
+          </div>
+          ${meta.length ? `<div class="ep-meta">${esc(meta.join(' · '))}</div>` : ''}
+          ${episode.Overview ? `<p class="ep-overview">${esc(episode.Overview)}</p>` : ''}
+        </div>
+        ${isAvailable ? `<button class="ep-main" aria-label="${esc(t('sidebar.action.play'))}: ${esc(title)}"></button>` : ''}
+        <div class="ep-toggles">
+          ${this.userDataTogglesHtml(episode, ['played', 'favorite'])}
+          <button class="icon-button card-tool ep-open" title="${esc(t('sidebar.action.openInJellyfin'))}" aria-label="${esc(t('sidebar.action.openInJellyfin'))}">${icon('external')}</button>
+        </div>
+      `;
+      // A virtual episode can be marked too, as in Jellyfin itself.
+      this.bindUserDataToggles(episodeEl, episode);
+      episodeEl.querySelector('.ep-open').addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.openInJellyfin(episode);
+      });
+
+      if (isAvailable) {
+        episodeEl.addEventListener('click', () => this.playMedia(episode));
+      } else {
+        episodeEl.title = t('sidebar.episodes.unavailable');
+      }
+      return episodeEl;
+    },
+
     playSelectedEpisode() {
       if (this.selectedEpisode) {
         this.playMedia(this.selectedEpisode);
@@ -1351,32 +1434,28 @@ window.createSidebarMediaMethods = function createSidebarMediaMethods(debugLog, 
     },
 
     openSelectedEpisodeInJellyfin() {
-      debugLog('openSelectedEpisodeInJellyfin called');
-
       if (this.selectedEpisode) {
-        debugLog(`Opening selected episode in Jellyfin: ${this.selectedEpisode.Name}`);
         this.openInJellyfin(this.selectedEpisode);
       } else {
         debugLog('No episode selected');
       }
     },
 
+    /**
+     * Empty the series page's episode part. returnToMain also closes the
+     * page and shows the lists again.
+     */
     hideEpisodeSelection(returnToMain = true) {
       document.getElementById('episodeSection').style.display = 'none';
-      if (returnToMain) {
-        document.getElementById('mainContent').style.display = 'block';
-      }
       this.selectedEpisode = null;
       this.selectedSeason = null;
-      document.getElementById('playEpisodeBtn').disabled = true;
-      document.getElementById('openEpisodeInJellyfinBtn').disabled = true;
       // Seasons, Next Up or episodes still in flight belong to the series
       // left behind and must not fill (or select in) the hidden section.
       this.nextRequestId('seasons');
       this.nextRequestId('episodes');
-      // Clear episode list and season dropdown so stale data isn't shown next time
       document.getElementById('episodeList').innerHTML = '';
       document.getElementById('seasonSelect').innerHTML = '';
+      if (returnToMain && this.isDetailOpen && this.isDetailOpen()) this.closeDetail();
     },
 
     /**
@@ -1483,6 +1562,9 @@ window.createSidebarMediaMethods = function createSidebarMediaMethods(debugLog, 
 
       try {
         const viewMode = document.getElementById('musicViewSelect').value;
+        document.querySelectorAll('#musicViewSwitch .view-switch-btn').forEach((segment) => {
+          segment.setAttribute('aria-pressed', String(segment.dataset.view === viewMode));
+        });
         const sortValue = document.getElementById('musicSortSelect').value.split(',');
         const genreValue = document.getElementById('musicGenreSelect').value;
 
@@ -1617,82 +1699,61 @@ window.createSidebarMediaMethods = function createSidebarMediaMethods(debugLog, 
       }
 
       if (!append) container.innerHTML = '';
+      // Songs are a list; albums and artists a grid of covers.
+      container.dataset.view = viewType;
       items.forEach((item) => {
-        const itemEl = this.createMusicItemElement(item, viewType);
-        container.appendChild(itemEl);
+        container.appendChild(this.createMusicItemElement(item, viewType));
       });
     },
 
+    /**
+     * An album or artist is a cover in the grid (an artist's round) that
+     * opens its page; a song is a row that plays.
+     */
     createMusicItemElement(item, viewType) {
+      if (viewType !== 'song') {
+        const itemEl = this.createMediaItemElement(item, 'square');
+        itemEl.classList.add('music-item');
+        if (viewType === 'artist') itemEl.classList.add('card-round');
+        return itemEl;
+      }
+
       const itemEl = document.createElement('div');
-      itemEl.className = 'music-item';
+      itemEl.className = 'music-item list-row song-row';
       itemEl.dataset.itemId = item.Id;
       itemEl.dataset.itemType = item.Type;
+      const esc = (value) => this.escapeHtml(value);
 
       const title = item.Name || t('sidebar.item.unknownTitle');
-      const thumbUrl = this.getMusicThumbnailUrl(item);
-      const duration = this.formatRuntime(item.RunTimeTicks);
-
-      let subtitle = '';
-      let fallbackIcon = '\ud83c\udfb5';
-
-      if (viewType === 'album') {
-        subtitle = item.AlbumArtist || item.AlbumArtists?.map((a) => a.Name).join(', ') || '';
-        const trackCount = item.ChildCount
-          ? t('sidebar.music.trackCount', { count: item.ChildCount })
-          : '';
-        const year = item.ProductionYear ? `${item.ProductionYear}` : '';
-        const metaParts = [year, trackCount].filter(Boolean);
-        subtitle = [subtitle, metaParts.join(' \u00b7 ')].filter(Boolean).join(' \u2014 ');
-        fallbackIcon = '\ud83d\udcbf';
-      } else if (viewType === 'artist') {
-        subtitle = t('sidebar.item.artist');
-        fallbackIcon = '\ud83c\udfa4';
-      } else if (viewType === 'song') {
-        const artist = item.AlbumArtist || item.AlbumArtists?.map((a) => a.Name).join(', ') || '';
-        const album = item.Album || '';
-        subtitle = [artist, album].filter(Boolean).join(' \u2014 ');
-        fallbackIcon = '\ud83c\udfb5';
-      }
-
-      const thumbHtml = thumbUrl
-        ? `<div class="album-thumb-wrapper">
-           <img class="album-thumb" src="${this.escapeHtml(thumbUrl)}" loading="lazy" alt="" onerror="this.parentElement.classList.add('thumb-fallback'); this.style.display='none'; this.parentElement.textContent='${fallbackIcon}';" />
-         </div>`
-        : `<div class="album-thumb-wrapper thumb-fallback">${fallbackIcon}</div>`;
-
-      let actionLabel = t('sidebar.action.play');
-      if (viewType === 'album') {
-        actionLabel = t('sidebar.action.viewTracks');
-      } else if (viewType === 'artist') {
-        actionLabel = t('sidebar.action.viewAlbums');
-      }
+      const thumbUrl = this.getMusicThumbnailUrl(item, 160);
+      const artist =
+        item.AlbumArtist || (item.AlbumArtists || []).map((a) => a.Name).join(', ') || '';
+      const detail = [artist, item.Album].filter(Boolean).join(' · ');
+      const duration = this.formatTrackTime(item.RunTimeTicks);
 
       itemEl.innerHTML = `
-        ${thumbHtml}
-        <div class="list-body">
-          <div class="media-title">${this.escapeHtml(title)}</div>
-          ${subtitle ? `<div class="media-subtitle">${this.escapeHtml(subtitle)}</div>` : ''}
-          <div class="media-actions">
-            <button class="button media-action-btn" data-action="select">${this.escapeHtml(actionLabel)}</button>
-            <button class="button secondary media-action-btn" data-action="open-jellyfin">Jellyfin</button>
-            ${this.userDataTogglesHtml(item, ['favorite'])}
-          </div>
+        <div class="row-thumb row-thumb-square${thumbUrl ? '' : ' no-art'}">
+          ${thumbUrl ? `<img src="${esc(thumbUrl)}" loading="lazy" alt="" onerror="this.parentElement.classList.add('no-art'); this.remove();" />` : ''}
+          <span class="row-play" aria-hidden="true">${icon('play')}</span>
         </div>
-        ${duration ? `<div class="list-duration">${duration}</div>` : ''}
+        <div class="row-text">
+          <div class="media-title">${esc(title)}</div>
+          ${detail ? `<div class="media-subtitle">${esc(detail)}</div>` : ''}
+        </div>
+        <button class="row-main media-action-btn" data-action="select" aria-label="${esc(t('sidebar.action.play'))}: ${esc(title)}"></button>
+        ${duration ? `<div class="row-duration">${esc(duration)}</div>` : ''}
+        <div class="row-tools">
+          ${this.userDataTogglesHtml(item, ['favorite'])}
+          <button class="icon-button card-tool media-action-btn" data-action="open-jellyfin" title="${esc(t('sidebar.action.openInJellyfin'))}" aria-label="${esc(t('sidebar.action.openInJellyfin'))}">${icon('external')}</button>
+        </div>
       `;
       this.bindUserDataToggles(itemEl, item);
 
-      const actionButtons = itemEl.querySelectorAll('.media-action-btn');
-      actionButtons.forEach((button) => {
+      itemEl.querySelectorAll('.media-action-btn').forEach((button) => {
         button.addEventListener('click', (e) => {
           e.stopPropagation();
-          const action = button.dataset.action;
-          if (action === 'select') {
-            this.selectMusicItem(item, viewType);
-          } else if (action === 'open-jellyfin') {
-            this.openInJellyfin(item);
-          }
+          if (button.dataset.action === 'select') this.selectMusicItem(item, viewType);
+          else if (button.dataset.action === 'open-jellyfin') this.openInJellyfin(item);
         });
       });
 
@@ -1711,22 +1772,22 @@ window.createSidebarMediaMethods = function createSidebarMediaMethods(debugLog, 
         viewType,
       });
 
-      if (viewType === 'album' || item.Type === 'MusicAlbum') {
-        this.showAlbumTracks(item);
-      } else if (viewType === 'artist' || item.Type === 'MusicArtist') {
-        this.showArtistAlbums(item);
+      if (viewType === 'album' || viewType === 'artist') {
+        this.openDetail(item);
       } else {
         // Song - play directly
         this.playMedia(item);
       }
     },
 
+    /** An artist page's albums, newest first, in its own grid. */
     async showArtistAlbums(artist, startIndex = 0, button = null) {
       if (!this.currentServer || !this.currentUser) return;
 
-      const container = document.getElementById('musicList');
+      document.getElementById('artistAlbumsSection').style.display = 'block';
+      const container = document.getElementById('artistAlbumsList');
       if (!button) container.innerHTML = state('loading', 'sidebar.music.loadingAlbums');
-      const requestId = this.pageRequestId('music', button);
+      const requestId = this.pageRequestId('artistAlbums', button);
 
       try {
         const params = new URLSearchParams({
@@ -1750,7 +1811,7 @@ window.createSidebarMediaMethods = function createSidebarMediaMethods(debugLog, 
           },
         });
 
-        if (!this.isLatestRequest('music', requestId)) return;
+        if (!this.isLatestRequest('artistAlbums', requestId)) return;
 
         this.renderPage(container, response, {
           startIndex,
@@ -1759,25 +1820,22 @@ window.createSidebarMediaMethods = function createSidebarMediaMethods(debugLog, 
           render: (items, append) => this.renderMusicList(items, container, 'album', { append }),
           loadMore: (next, nextButton) => this.showArtistAlbums(artist, next, nextButton),
         });
+        if (startIndex === 0) this.restorePendingScroll();
       } catch (error) {
         debugLog('Error loading artist albums:', error);
-        if (!this.isLatestRequest('music', requestId)) return;
+        if (!this.isLatestRequest('artistAlbums', requestId)) return;
         this.pageFailed(container, button, state('error', 'sidebar.music.albumsFailed'));
       }
     },
 
+    /** An album page's tracks; a click on one plays it. */
     async showAlbumTracks(album) {
       debugLog('showAlbumTracks called for album:', album.Name);
 
       document.getElementById('albumTracksSection').style.display = 'block';
-      document.getElementById('mainContent').style.display = 'none';
-      document.getElementById('albumTracksTitle').textContent =
-        album.Name + (album.AlbumArtist ? ` — ${album.AlbumArtist}` : '');
-
       this.selectedAlbum = album;
       this.selectedTrack = null;
-      document.getElementById('playAllTracksBtn').disabled = false;
-      document.getElementById('openAlbumInJellyfinBtn').disabled = false;
+      this.albumTracks = [];
 
       const tracksList = document.getElementById('albumTracksList');
       tracksList.innerHTML = state('loading', 'sidebar.music.loadingTracks');
@@ -1806,6 +1864,10 @@ window.createSidebarMediaMethods = function createSidebarMediaMethods(debugLog, 
         if (response.data && response.data.Items && response.data.Items.length > 0) {
           this.albumTracks = response.data.Items;
           this.renderAlbumTracks(response.data.Items, tracksList);
+          // Play All waits for something to play.
+          const playAll = document.getElementById('playAllTracksBtn');
+          if (playAll) playAll.disabled = false;
+          this.restorePendingScroll();
         } else {
           this.albumTracks = [];
           tracksList.innerHTML = state('empty-state', 'sidebar.music.noTracks');
@@ -1817,30 +1879,58 @@ window.createSidebarMediaMethods = function createSidebarMediaMethods(debugLog, 
       }
     },
 
+    /**
+     * The track list. An album on more than one disc gets a heading per
+     * disc; an artist is named only when it differs from the album's.
+     */
     renderAlbumTracks(tracks, container) {
       container.innerHTML = '';
+      const albumArtist = this.selectedAlbum && this.selectedAlbum.AlbumArtist;
+      const discs = new Set(tracks.map((track) => track.ParentIndexNumber).filter(hasNumber));
+      let disc = null;
 
       tracks.forEach((track, index) => {
+        if (
+          discs.size > 1 &&
+          hasNumber(track.ParentIndexNumber) &&
+          track.ParentIndexNumber !== disc
+        ) {
+          disc = track.ParentIndexNumber;
+          const heading = document.createElement('div');
+          heading.className = 'disc-heading';
+          heading.textContent = t('sidebar.detail.disc', { number: disc });
+          container.appendChild(heading);
+        }
+
         const trackEl = document.createElement('div');
         trackEl.className = 'track-item';
         trackEl.dataset.trackId = track.Id;
+        trackEl.dataset.itemId = track.Id;
 
         const trackNum = track.IndexNumber || index + 1;
         const title = track.Name || t('sidebar.music.track', { number: trackNum });
-        const duration = this.formatRuntime(track.RunTimeTicks);
+        const duration = this.formatTrackTime(track.RunTimeTicks);
         const artists = track.Artists?.join(', ') || track.AlbumArtist || '';
+        const showArtist = artists && artists !== albumArtist;
+        const esc = (value) => this.escapeHtml(value);
 
         trackEl.innerHTML = `
-          <span class="track-number">${this.escapeHtml(trackNum)}</span>
+          <span class="track-number">${esc(trackNum)}</span>
+          <span class="track-play" aria-hidden="true">${icon('play')}</span>
           <div class="track-body">
-            <span class="track-title">${this.escapeHtml(title)}</span>
-            ${artists ? `<span class="track-artist">${this.escapeHtml(artists)}</span>` : ''}
+            <span class="track-title">${esc(title)}</span>
+            ${showArtist ? `<span class="track-artist">${esc(artists)}</span>` : ''}
           </div>
-          ${duration ? `<span class="track-duration">${duration}</span>` : ''}
+          <button class="row-main" aria-label="${esc(t('sidebar.action.play'))}: ${esc(title)}"></button>
+          <span class="track-tools">${this.userDataTogglesHtml(track, ['favorite'])}</span>
+          ${duration ? `<span class="track-duration">${esc(duration)}</span>` : ''}
         `;
+        this.bindUserDataToggles(trackEl, track);
 
         trackEl.addEventListener('click', () => {
-          document.querySelectorAll('.track-item').forEach((el) => el.classList.remove('selected'));
+          container
+            .querySelectorAll('.track-item')
+            .forEach((el) => el.classList.remove('selected'));
           trackEl.classList.add('selected');
           this.selectedTrack = track;
           this.playMedia(track);
@@ -1885,17 +1975,18 @@ window.createSidebarMediaMethods = function createSidebarMediaMethods(debugLog, 
       }
     },
 
+    /**
+     * Empty the album page's track part. returnToMain also closes the page
+     * and shows the lists again.
+     */
     hideAlbumTracks(returnToMain = true) {
       document.getElementById('albumTracksSection').style.display = 'none';
-      if (returnToMain) {
-        document.getElementById('mainContent').style.display = 'block';
-      }
       this.selectedAlbum = null;
       this.selectedTrack = null;
       this.albumTracks = [];
+      this.nextRequestId('albumTracks');
       document.getElementById('albumTracksList').innerHTML = '';
-      document.getElementById('playAllTracksBtn').disabled = true;
-      document.getElementById('openAlbumInJellyfinBtn').disabled = true;
+      if (returnToMain && this.isDetailOpen && this.isDetailOpen()) this.closeDetail();
     },
 
     /**
@@ -1935,6 +2026,8 @@ window.createSidebarMediaMethods = function createSidebarMediaMethods(debugLog, 
 
     async playMedia(item) {
       debugLog('playMedia called with item type:', item.Type, 'name:', item.Name, 'id:', item.Id);
+      // A search result still being looked up must not play after this.
+      this.nextRequestId('searchItem');
       try {
         const streamUrl = this.buildStreamUrl(item);
         if (!streamUrl) {
@@ -1956,14 +2049,8 @@ window.createSidebarMediaMethods = function createSidebarMediaMethods(debugLog, 
             streamUrl: streamUrl,
             title: this.mediaTitle(item),
           });
-
-          // The section is hidden by CSS, so its inline style starts empty;
-          // only showEpisodeSelection() sets it to 'block'. Checking for
-          // !== 'none' would treat a never-opened picker as open and bring
-          // the main list back over the album tracks.
-          if (document.getElementById('episodeSection').style.display === 'block') {
-            this.hideEpisodeSelection();
-          }
+          // The page stays as it is: the plugin closes the window, and one
+          // opened again starts from Home.
         } else {
           debugLog('iina.postMessage not available, opening in a new window');
           window.open(streamUrl, '_blank');

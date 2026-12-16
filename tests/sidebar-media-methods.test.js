@@ -11,10 +11,13 @@ const camel = (name) => name.replace(/-(\w)/g, (_, c) => c.toUpperCase());
 
 // Just enough of a DOM element for the mixin: class handling, listeners,
 // children and a querySelectorAll that finds tagged elements in innerHTML.
+// An element with an id in new innerHTML replaces the registered one of that
+// id, as the page's own buttons are rebuilt when a page renders its actions.
 class FakeElement {
-  constructor(tagName = 'div', id = null) {
+  constructor(tagName = 'div', id = null, registry = null) {
     this.tagName = tagName.toUpperCase();
     this.id = id;
+    this.registry = registry;
     this.children = [];
     this.dataset = {};
     this.style = {};
@@ -65,6 +68,16 @@ class FakeElement {
     this.html = html;
     this.children = [];
     this.queried = new Map();
+    if (!this.registry) return;
+    const element = /(<(\w+)[^>]*\sid="([^"]+)"[^>]*>)([\s\S]*?)<\/\2>/g;
+    for (const [, open, tag, id, inner] of html.matchAll(element)) {
+      const el = new FakeElement(tag, id, this.registry);
+      el.html = inner;
+      el.disabled = /\sdisabled(?=[\s>=])/.test(open);
+      const display = /style="display: (\w+)/.exec(open);
+      if (display) el.style.display = display[1];
+      this.registry.set(id, el);
+    }
   }
 
   appendChild(child) {
@@ -94,6 +107,14 @@ class FakeElement {
     return event;
   }
 
+  contains() {
+    return false;
+  }
+
+  querySelector(selector) {
+    return this.querySelectorAll(selector)[0] || null;
+  }
+
   querySelectorAll(selector) {
     if (!this.queried.has(selector)) {
       const cls = selector.replace(/^\./, '');
@@ -119,11 +140,12 @@ class FakeElement {
 }
 
 function matches(el, selector) {
-  // An attribute, maybe after classes: `[data-x="y"]` or `.a[data-x="y"]`.
-  const attr = /^((?:\.[\w-]+)*)\[data-([\w-]+)="([^"]*)"\]$/.exec(selector);
+  // An attribute, maybe after classes: `[data-x]`, `[data-x="y"]` or `.a[data-x="y"]`.
+  const attr = /^((?:\.[\w-]+)*)\[data-([\w-]+)(?:="([^"]*)")?\]$/.exec(selector);
   if (attr) {
+    const value = el.dataset[camel(attr[2])];
     return (
-      el.dataset[camel(attr[2])] === attr[3] &&
+      (attr[3] === undefined ? value !== undefined : value === attr[3]) &&
       attr[1]
         .split('.')
         .filter(Boolean)
@@ -145,9 +167,12 @@ function createDocument() {
     }
   }
   return {
+    activeElement: null,
+    documentElement: { lang: 'en' },
+    addEventListener: () => {},
     createElement: (tag) => new FakeElement(tag),
     getElementById(id) {
-      if (!byId.has(id)) byId.set(id, new FakeElement('div', id));
+      if (!byId.has(id)) byId.set(id, new FakeElement('div', id, byId));
       return byId.get(id);
     },
     querySelectorAll: (selector) => [...walk(byId.values())].filter((el) => matches(el, selector)),
@@ -192,13 +217,16 @@ function createClient({ bridge = true } = {}) {
   const scrolls = [];
   const timers = [];
   const window = {
+    scrollY: 0,
     scrollTo: (options) => scrolls.push(options),
+    addEventListener: () => {},
     open: (url, target) => opened.push({ url, target }),
   };
   const globals = {
     window,
     document,
     URLSearchParams,
+    requestAnimationFrame: () => {},
     setTimeout: (fn, ms) => {
       const timer = { fn, ms, cleared: false };
       timers.push(timer);
@@ -214,12 +242,15 @@ function createClient({ bridge = true } = {}) {
   const context = vm.createContext(globals);
   runScript('src/ui/sidebar/lib/auth-server-methods.js', context);
   runScript('src/ui/sidebar/lib/media-methods.js', context);
+  runScript('src/ui/sidebar/lib/view-methods.js', context);
   const authMethods = context.window.createSidebarAuthServerMethods(() => {}, sidebarT);
   const mediaMethods = context.window.createSidebarMediaMethods(() => {}, sidebarT);
+  const viewMethods = context.window.createSidebarViewMethods(() => {}, sidebarT);
 
   const http = createHttp();
   const client = {
     ...mediaMethods,
+    ...viewMethods,
     escapeHtml: authMethods.escapeHtml,
     currentServer: { url: SERVER, accessToken: TOKEN },
     currentUser: { Id: 'user-1', Name: 'Ann' },
@@ -235,7 +266,7 @@ function createClient({ bridge = true } = {}) {
   document.getElementById('seriesFilterSelect').value = 'all';
   document.getElementById('musicViewSelect').value = 'albums';
 
-  return { client, document, http, posted, opened, scrolls, timers };
+  return { client, document, http, posted, opened, scrolls, timers, window };
 }
 
 // Values built inside the vm context have that context's prototypes.
@@ -286,11 +317,14 @@ test('movies are requested with the chosen sort, filter and genre and rendered',
   assert.equal(list.children.length, 1);
   const [item] = list.children;
   assert.equal(item.dataset.itemId, 'm1');
-  assert.match(item.innerHTML, /Quiet Harbor \(1995\)/);
-  assert.match(item.innerHTML, /2h 50m/);
+  assert.equal(item.classList.contains('card-poster'), true);
+  // The title and the year are lines of their own under the poster.
+  assert.match(item.innerHTML, /class="media-title" title="Quiet Harbor">Quiet Harbor</);
+  assert.match(item.innerHTML, /class="media-subtitle">1995</);
   assert.ok(
-    item.innerHTML.includes(`src="${SERVER}/Items/m1/Images/Primary?maxWidth=160&amp;quality=90"`)
+    item.innerHTML.includes(`src="${SERVER}/Items/m1/Images/Primary?maxWidth=400&amp;quality=90"`)
   );
+  assert.ok(button(item, '.media-action-btn', 'play'), 'a movie poster has a Play button');
 });
 
 test('series filtered to unwatched ask for unplayed items and report an empty result', async () => {
@@ -350,7 +384,7 @@ test('replies still in flight when the media content is cleared are not rendered
   const movies = client.loadMovies();
   const genres = client.loadGenres();
   const musicGenres = client.loadMusicGenres();
-  const searchItem = client.selectSearchItem({ ItemId: 'h1', Type: 'Movie', Name: 'Star Drift' });
+  const searchItem = client.selectSearchItem({ ItemId: 'h1', Type: 'Episode', Name: 'Star Drift' });
 
   // Signing out or switching server clears the content while those are pending.
   client.clearAllMediaContent();
@@ -361,13 +395,14 @@ test('replies still in flight when the media content is cleared are not rendered
   moviesRequest.resolve({ Items: [{ Id: 'old', Name: 'Old', Type: 'Movie' }] });
   genresRequest.resolve({ Items: [{ Name: 'Old genre' }] });
   musicGenresRequest.resolve({ Items: [{ Name: 'Old music genre' }] });
-  itemRequest.resolve({ Id: 'h1', Type: 'Movie', Name: 'Star Drift' });
+  itemRequest.resolve({ Id: 'h1', Type: 'Episode', Name: 'Star Drift' });
   await Promise.all([movies, genres, musicGenres, searchItem]);
 
   assert.equal(document.getElementById('moviesList').children.length, 0);
   assert.equal(document.getElementById('moviesGenreSelect').innerHTML, 'cleared');
   assert.equal(document.getElementById('musicGenreSelect').innerHTML, 'cleared');
   assert.deepEqual(posted, [], 'a result chosen before signing out does not start playing');
+  assert.ok(!client.detailItem, 'nor does it open a page');
 });
 
 test('a failed search result request after the content is cleared reports nothing', async () => {
@@ -416,14 +451,13 @@ test('a server switch drops replies still in flight but loads the new genres', a
 test('choosing a list item cancels a search result still being looked up', async () => {
   const { client, posted, http } = createClient();
 
-  const searchItem = client.selectSearchItem({ ItemId: 'h1', Type: 'Movie', Name: 'Star Drift' });
+  const searchItem = client.selectSearchItem({ ItemId: 'h1', Type: 'Episode', Name: 'Star Drift' });
   client.selectMediaItem({ Id: 'm2', Type: 'Movie', Name: 'Paper Kite' });
-  http.requests[0].resolve({ Id: 'h1', Type: 'Movie', Name: 'Star Drift' });
+  http.requests[0].resolve({ Id: 'h1', Type: 'Episode', Name: 'Star Drift' });
   await searchItem;
 
-  assert.deepEqual(posted, [
-    { name: 'play-media', data: { streamUrl: streamUrl('Videos', 'm2'), title: 'Paper Kite' } },
-  ]);
+  assert.equal(client.detailItem.Id, 'm2', 'the page of the chosen item stays');
+  assert.deepEqual(posted, [], 'the late result does not play over it');
 });
 
 test('nothing is requested while signed out', async () => {
@@ -446,38 +480,50 @@ test('nothing is requested while signed out', async () => {
 
 test('server-provided names are escaped when media items are rendered', () => {
   const { client, document } = createClient();
-  const list = document.getElementById('recentList');
+  const episode = {
+    Id: 'e1',
+    Type: 'Episode',
+    Name: '<img src=x onerror=alert(1)>',
+    SeriesName: '"><script>alert(2)</script>',
+    ParentIndexNumber: 1,
+    IndexNumber: 2,
+  };
+  const escapedName = '&lt;img src=x onerror=alert(1)&gt;';
+  const escapedSeries = '&quot;&gt;&lt;script&gt;alert(2)&lt;/script&gt;';
 
-  client.renderMediaList(
-    [
-      {
-        Id: 'e1',
-        Type: 'Episode',
-        Name: '<img src=x onerror=alert(1)>',
-        SeriesName: '"><script>alert(2)</script>',
-        ParentIndexNumber: 1,
-        IndexNumber: 2,
-      },
-    ],
-    list
+  // A poster names the episode, then its series; a wide card the other way round.
+  for (const shape of ['poster', 'landscape']) {
+    const list = document.getElementById(`${shape}List`);
+    list.dataset.shape = shape;
+    client.renderMediaList([episode], list);
+
+    const html = list.children[0].innerHTML;
+    assert.ok(!html.includes('<img src=x'), shape);
+    assert.ok(!html.includes('<script>'), shape);
+    assert.ok(!html.includes('"><script'), shape);
+    assert.ok(html.includes(escapedName), shape);
+    assert.ok(html.includes(escapedSeries), shape);
+  }
+  assert.ok(
+    document.getElementById('posterList').children[0].innerHTML.includes(`${escapedSeries} · S1:E2`)
   );
-
-  const html = list.children[0].innerHTML;
-  assert.ok(!html.includes('<img src=x'));
-  assert.ok(!html.includes('<script>'));
-  assert.ok(html.includes('&lt;img src=x onerror=alert(1)&gt;'));
-  assert.ok(html.includes('&quot;&gt;&lt;script&gt;alert(2)&lt;/script&gt; - S1E2'));
+  assert.ok(
+    document
+      .getElementById('landscapeList')
+      .children[0].innerHTML.includes(`S1:E2 · ${escapedName}`)
+  );
 });
 
-test('media items describe each type and label the primary action', () => {
+test('cards give each type its title and subtitle and label the main action', () => {
   const { client, document } = createClient();
   const list = document.getElementById('nextUpList');
+  const label = (el) => button(el, '.card-main', 'select').getAttribute('aria-label');
 
   client.renderMediaList(
     [
       { Id: 'sp', Type: 'Episode', SeriesName: 'Show', ParentIndexNumber: 0, IndexNumber: 0 },
       { Id: 'unk', Type: 'Episode', SeriesName: 'Show' },
-      { Id: 's1', Type: 'Series', Name: 'Show' },
+      { Id: 's1', Type: 'Series', Name: 'Show', ProductionYear: 2008 },
       { Id: 'al', Type: 'MusicAlbum', Name: 'Tidewater', AlbumArtist: 'Ida' },
       {
         Id: 'au',
@@ -490,24 +536,58 @@ test('media items describe each type and label the primary action', () => {
     list
   );
 
-  const [special, unknown, series, album, audio] = list.children.map((el) => el.innerHTML);
-  assert.match(special, /Show - S0E0/, 'season and episode zero are real numbers');
-  assert.match(special, /Unknown Title/);
-  assert.match(unknown, /Show - S\?E\?/);
-  assert.match(series, /TV Series/);
-  assert.match(series, /Browse Episodes/);
-  assert.match(album, /media-subtitle">Ida</);
-  assert.match(album, /View Tracks/);
-  assert.match(audio, /Ida, Guest — Tidewater/);
-  assert.match(audio, /Play/);
+  const [special, unknown, series, album, audio] = list.children;
+  assert.match(special.innerHTML, /class="media-title" title="Unknown Title">Unknown Title</);
+  assert.match(special.innerHTML, /class="media-subtitle">Show · S0:E0</, 'zero is a real number');
+  assert.equal(label(special), 'Unknown Title, Show · S0:E0');
+  assert.match(unknown.innerHTML, /class="media-subtitle">Show</);
+  assert.doesNotMatch(unknown.innerHTML, /S\?/, 'an unnumbered episode has no code');
+  assert.match(series.innerHTML, /class="media-subtitle">2008</);
+  assert.equal(label(series), 'Show, 2008');
+  assert.match(album.innerHTML, /class="media-subtitle">Ida</, 'an album names its artist');
+  assert.equal(label(album), 'Tidewater, Ida');
+  assert.equal(label(audio), 'Play: Creek Song');
+  assert.doesNotMatch(audio.innerHTML, /media-subtitle/);
+  assert.ok(button(audio, '.media-action-btn', 'play'));
+  assert.equal(button(series, '.media-action-btn', 'play'), undefined, 'a series does not play');
+
+  // A wide card says what will play, and how far along it is.
+  const wide = document.getElementById('continueWatchingList');
+  wide.dataset.shape = 'landscape';
+  client.renderMediaList(
+    [
+      {
+        Id: 'e1',
+        Type: 'Episode',
+        Name: 'Pilot',
+        SeriesName: 'Show',
+        ParentIndexNumber: 1,
+        IndexNumber: 2,
+        RunTimeTicks: 45 * 600000000,
+        UserData: { PlaybackPositionTicks: 10 * 600000000, PlayedPercentage: 22 },
+      },
+      { Id: 'm1', Type: 'Movie', Name: 'Quiet Harbor', ProductionYear: 1995 },
+    ],
+    wide
+  );
+  const [episode, movie] = wide.children;
+  assert.equal(episode.classList.contains('card-landscape'), true);
+  assert.match(episode.innerHTML, /class="media-title" title="Show">Show</);
+  assert.match(episode.innerHTML, /class="media-subtitle">S1:E2 · Pilot</);
+  assert.match(episode.innerHTML, /class="media-meta">35m left</);
+  assert.equal(label(episode), 'Resume: Show, S1:E2 · Pilot');
+  assert.equal(label(movie), 'Play: Quiet Harbor, 1995');
+  assert.equal(button(movie, '.media-action-btn', 'play'), undefined, 'the card itself plays');
+  assert.ok(button(movie, '.media-action-btn', 'details'), 'a movie has its page one click away');
 
   client.renderMediaList([], list);
   assert.match(list.innerHTML, /No items found/);
 });
 
-test('clicking a media item plays its direct stream and marks it selected', () => {
+test('clicking a landscape card plays its direct stream', () => {
   const { client, document, posted } = createClient();
-  const list = document.getElementById('moviesList');
+  const list = document.getElementById('continueWatchingList');
+  list.dataset.shape = 'landscape';
   client.renderMediaList(
     [
       { Id: 'm1', Type: 'Movie', Name: 'Quiet Harbor' },
@@ -520,61 +600,133 @@ test('clicking a media item plays its direct stream and marks it selected', () =
   first.click();
   second.click();
 
-  assert.equal(first.classList.contains('selected'), false);
-  assert.equal(second.classList.contains('selected'), true);
-  assert.equal(client.selectedItem.Id, 'm2');
+  assert.ok(!client.detailItem, 'a wide card does not open a page');
   assert.deepEqual(posted, [
     { name: 'play-media', data: { streamUrl: streamUrl('Videos', 'm1'), title: 'Quiet Harbor' } },
     { name: 'play-media', data: { streamUrl: streamUrl('Videos', 'm2'), title: 'Paper Kite' } },
   ]);
 });
 
-test('media item buttons play or open the Jellyfin page without bubbling to the row', () => {
+test('clicking a poster opens the item page, and an episode poster plays', () => {
+  const { client, document, posted } = createClient();
+  const list = document.getElementById('moviesList');
+  client.renderMediaList(
+    [
+      { Id: 'm1', Type: 'Movie', Name: 'Quiet Harbor' },
+      { Id: 'e1', Type: 'Episode', Name: 'Pilot' },
+    ],
+    list
+  );
+  const [movie, episode] = list.children;
+
+  movie.click();
+
+  assert.equal(client.detailItem.Id, 'm1');
+  assert.equal(document.getElementById('detailView').style.display, 'block');
+  assert.equal(document.getElementById('mainContent').style.display, 'none');
+  assert.match(document.getElementById('detailInfo').innerHTML, /detail-title">Quiet Harbor</);
+  assert.deepEqual(posted, [], 'opening the page plays nothing');
+
+  episode.click();
+  assert.deepEqual(
+    posted.map((message) => message.data.streamUrl),
+    [streamUrl('Videos', 'e1')]
+  );
+});
+
+test('card buttons open, play or open the Jellyfin page without bubbling to the card', () => {
   const { client, posted } = createClient();
   const item = client.createMediaItemElement({ Id: 'm1', Type: 'Movie', Name: 'Quiet Harbor' });
 
-  const playEvent = button(item, '.media-action-btn', 'select').click();
+  const selectEvent = button(item, '.media-action-btn', 'select').click();
+  assert.equal(client.detailItem.Id, 'm1', 'the art opens the page of a poster');
+  assert.deepEqual(posted, []);
+
+  const playEvent = button(item, '.media-action-btn', 'play').click();
   const openEvent = button(item, '.media-action-btn', 'open-jellyfin').click();
 
-  assert.equal(playEvent.stopped, true);
-  assert.equal(openEvent.stopped, true);
+  // On a wide card the art plays.
+  const wide = client.createMediaItemElement(
+    { Id: 'm2', Type: 'Movie', Name: 'Paper Kite' },
+    'landscape'
+  );
+  const wideEvent = button(wide, '.media-action-btn', 'select').click();
+
+  for (const event of [selectEvent, playEvent, openEvent, wideEvent]) {
+    assert.equal(event.stopped, true);
+  }
   assert.deepEqual(posted, [
     { name: 'play-media', data: { streamUrl: streamUrl('Videos', 'm1'), title: 'Quiet Harbor' } },
     {
       name: 'open-external-url',
       data: { url: `${SERVER}/web/index.html#!/details?id=m1`, title: 'Quiet Harbor - Jellyfin' },
     },
+    { name: 'play-media', data: { streamUrl: streamUrl('Videos', 'm2'), title: 'Paper Kite' } },
   ]);
+});
+
+test('card art comes in the shape of the card', () => {
+  const { client } = createClient();
+  const img = (id, kind, width) =>
+    `${SERVER}/Items/${id}/Images/${kind}?maxWidth=${width}&quality=90`;
+  const art = (item, shape) => client.getCardImageUrl(item, shape);
+
+  assert.equal(art({ Id: 'm', ImageTags: { Primary: 'p' } }, 'poster'), img('m', 'Primary', 400));
+  assert.equal(
+    art(
+      {
+        Id: 'e',
+        Type: 'Episode',
+        SeriesId: 's',
+        SeriesPrimaryImageTag: 't',
+        ImageTags: { Primary: 'p' },
+      },
+      'poster'
+    ),
+    img('s', 'Primary', 400),
+    'an episode poster shows its series'
+  );
+  assert.equal(
+    art({ Id: 't', AlbumId: 'a', AlbumPrimaryImageTag: 'x' }, 'square'),
+    img('a', 'Primary', 400)
+  );
+  assert.equal(art({ Id: 'm' }, 'poster'), null);
+
+  const episode = { Id: 'e', Type: 'Episode' };
+  assert.equal(
+    art({ ...episode, ImageTags: { Primary: 'p' } }, 'landscape'),
+    img('e', 'Primary', 640)
+  );
+  assert.equal(art({ ...episode, ParentThumbItemId: 'p' }, 'landscape'), img('p', 'Thumb', 640));
+  assert.equal(
+    art({ ...episode, ParentBackdropItemId: 'b' }, 'landscape'),
+    img('b', 'Backdrop', 640)
+  );
+  assert.equal(art({ ...episode, SeriesId: 's' }, 'landscape'), img('s', 'Thumb', 640));
+  assert.equal(art(episode, 'landscape'), null);
+
+  const movie = { Id: 'm' };
+  assert.equal(
+    art({ ...movie, ImageTags: { Thumb: 't', Primary: 'p' } }, 'landscape'),
+    img('m', 'Thumb', 640)
+  );
+  assert.equal(art({ ...movie, BackdropImageTags: ['b'] }, 'landscape'), img('m', 'Backdrop', 640));
+  assert.equal(
+    art({ ...movie, ImageTags: { Primary: 'p' } }, 'landscape'),
+    img('m', 'Primary', 640)
+  );
+  assert.equal(art(movie, 'landscape'), null);
+
+  client.currentServer = null;
+  assert.equal(art({ Id: 'm', ImageTags: { Primary: 'p' } }, 'poster'), null);
 });
 
 // Jellyfin serves images without authentication, so their URLs never carry
 // the access token (it would end up in the webview's cache and logs).
-test('thumbnails fall back from episode to series, thumb to primary to backdrop', () => {
+test('music thumbnails fall back from the album to the item, primary to backdrop', () => {
   const { client } = createClient();
   const img = (id, kind, width = 160) =>
     `${SERVER}/Items/${id}/Images/${kind}?maxWidth=${width}&quality=90`;
-
-  assert.equal(
-    client.getThumbnailUrl({ Id: 'e', Type: 'Episode', ImageTags: { Primary: 'p' } }),
-    img('e', 'Primary')
-  );
-  assert.equal(
-    client.getThumbnailUrl({ Id: 'e', Type: 'Episode', SeriesId: 's' }),
-    img('s', 'Thumb')
-  );
-  assert.equal(
-    client.getThumbnailUrl({ Id: 'm', ImageTags: { Thumb: 't', Primary: 'p' } }),
-    img('m', 'Thumb')
-  );
-  assert.equal(
-    client.getThumbnailUrl({ Id: 'm', ImageTags: { Primary: 'p' } }, 80),
-    img('m', 'Primary', 80)
-  );
-  assert.equal(
-    client.getThumbnailUrl({ Id: 'm', BackdropImageTags: ['b'] }),
-    img('m', 'Backdrop', 320)
-  );
-  assert.equal(client.getThumbnailUrl({ Id: 'm', BackdropImageTags: [] }), null);
 
   assert.equal(client.getMusicThumbnailUrl({ Id: 't', AlbumId: 'a' }), img('a', 'Primary', 96));
   assert.equal(
@@ -584,7 +736,6 @@ test('thumbnails fall back from episode to series, thumb to primary to backdrop'
   assert.equal(client.getMusicThumbnailUrl({ Id: 'x' }), null);
 
   client.currentServer = null;
-  assert.equal(client.getThumbnailUrl({ Id: 'm', ImageTags: { Primary: 'p' } }), null);
   assert.equal(client.getMusicThumbnailUrl({ Id: 'm', ImageTags: { Primary: 'p' } }), null);
 });
 
@@ -831,7 +982,7 @@ test('a refresh reloads nothing on other tabs or while signed out', async () => 
   assert.equal(http.requests.length, 0);
 });
 
-test('a refresh with a series open reloads its season and keeps the selected episode', async () => {
+test('a refresh with a series open asks Next Up again and reloads its season in place', async () => {
   const { client, document, http } = createClient();
   showHomeTab(document);
   client.selectedItem = { Id: 's1', Type: 'Series' };
@@ -845,38 +996,53 @@ test('a refresh with a series open reloads its season and keeps the selected epi
   });
   http.reply = () => episodes(false);
   await client.loadEpisodes('x1');
-  document.getElementById('episodeList').children[1].click();
+  client.selectedEpisode = { Id: 'e2', Type: 'Episode', IndexNumber: 2 };
+  client.renderEpisodeTarget();
   http.requests.length = 0;
 
   const list = document.getElementById('episodeList');
   http.reply = null;
   const refreshed = client.refreshVisibleContent();
+  assert.deepEqual(
+    http.requests.map((r) => [r.path, r.params.get('SeriesId')]),
+    [['/Shows/NextUp', 's1']]
+  );
+  http.requests[0].resolve({
+    Items: [{ Id: 'e2', Type: 'Episode', IndexNumber: 2, SeasonId: 'x1' }],
+  });
+  await flush();
   assert.equal(list.children.length, 2, 'the list stays while reloading');
   assert.deepEqual(
-    http.requests.map((r) => [r.path, r.params.get('seasonId')]),
+    http.requests.slice(1).map((r) => [r.path, r.params.get('seasonId')]),
     [['/Shows/s1/Episodes', 'x1']]
   );
-  http.requests[0].resolve(episodes(true));
+  http.requests[1].resolve(episodes(true));
   await refreshed;
 
   const [first, second] = list.children;
   assert.match(first.innerHTML, /data-toggle="played" aria-pressed="true"/);
   assert.equal(second.classList.contains('selected'), true);
   assert.equal(client.selectedEpisode.Id, 'e2');
-  assert.equal(document.getElementById('playEpisodeBtn').disabled, false);
+  assert.notEqual(document.getElementById('playEpisodeBtn').style.display, 'none');
 
-  // A failed quiet reload keeps the list; a selected episode that is gone
-  // is no longer playable from the picker.
+  // A failed quiet reload keeps the list and the target.
   http.reply = () => {
     throw new Error('offline');
   };
   await client.refreshVisibleContent();
   assert.equal(list.children.length, 2);
+  assert.equal(client.selectedEpisode.Id, 'e2');
+  assert.equal(list.children[1].classList.contains('selected'), true);
 
-  http.reply = () => ({ Items: [{ Id: 'e1', IndexNumber: 1, MediaSources: [{}] }] });
+  // A next episode that is gone leaves nothing for the main button to play.
+  http.reply = byPath({
+    '/Shows/NextUp': { Items: [] },
+    '/Shows/s1/Episodes': { Items: [{ Id: 'e1', IndexNumber: 1, MediaSources: [{}] }] },
+  });
   await client.refreshVisibleContent();
   assert.equal(client.selectedEpisode, null);
-  assert.equal(document.getElementById('playEpisodeBtn').disabled, true);
+  assert.equal(document.getElementById('playEpisodeBtn').style.display, 'none');
+  assert.equal(list.children[0].classList.contains('selected'), false);
 });
 
 test('a refresh with a series open but no season chosen reloads nothing', async () => {
@@ -888,36 +1054,6 @@ test('a refresh with a series open but no season chosen reloads nothing', async 
   await client.refreshVisibleContent();
 
   assert.equal(http.requests.length, 0);
-});
-
-test('a quiet episode reload keeps the episode picked while it was loading', async () => {
-  const { client, document, http } = createClient();
-  showHomeTab(document);
-  client.selectedItem = { Id: 's1', Type: 'Series' };
-  document.getElementById('episodeSection').style.display = 'block';
-  document.getElementById('seasonSelect').value = 'x1';
-  const episodes = {
-    Items: [
-      { Id: 'e1', IndexNumber: 1, MediaSources: [{}] },
-      { Id: 'e2', IndexNumber: 2, MediaSources: [{}] },
-    ],
-  };
-  http.reply = () => episodes;
-  await client.loadEpisodes('x1');
-  const list = document.getElementById('episodeList');
-  list.children[0].click();
-  http.reply = null;
-  http.requests.length = 0;
-
-  const refreshed = client.refreshVisibleContent();
-  // The click that focused the window picks another episode.
-  list.children[1].click();
-  http.requests[0].resolve(episodes);
-  await refreshed;
-
-  assert.equal(client.selectedEpisode.Id, 'e2');
-  assert.equal(list.children[1].classList.contains('selected'), true);
-  assert.equal(list.children[0].classList.contains('selected'), false);
 });
 
 test('a quiet reload superseded while a mouse button is held renders nothing', async () => {
@@ -993,7 +1129,7 @@ function addSearchChip(document, type, active) {
   document.getElementById('searchTypeFilters').appendChild(chip);
 }
 
-test('search asks for the selected media types and renders the hints', async () => {
+test('search asks for the selected media types and renders the hints as rows', async () => {
   const { client, document, http } = createClient();
   addSearchChip(document, 'Movie', true);
   addSearchChip(document, 'Series', false);
@@ -1022,13 +1158,16 @@ test('search asks for the selected media types and renders the hints', async () 
 
   const [movie, series, album] = document.getElementById('searchResults').children;
   assert.equal(movie.dataset.itemId, 'h1');
-  assert.ok(movie.innerHTML.includes('Star Drift &lt;3 (1979)'));
-  assert.ok(movie.innerHTML.includes(`${SERVER}/Items/h1-thumb/Images/Thumb?maxWidth=160`));
+  assert.equal(movie.classList.contains('list-row'), true);
+  assert.match(movie.innerHTML, /class="media-title">Star Drift &lt;3</);
+  assert.match(movie.innerHTML, /class="media-subtitle">Movie · 1979</);
+  assert.ok(movie.innerHTML.includes(`${SERVER}/Items/h1-thumb/Images/Thumb?maxWidth=240`));
   assert.ok(series.innerHTML.includes(`${SERVER}/Items/h2/Images/Primary?maxWidth=160`));
-  assert.match(series.innerHTML, /Browse Episodes/);
-  assert.ok(album.innerHTML.includes(`${SERVER}/Items/h3-bd/Images/Backdrop?maxWidth=320`));
-  assert.match(album.innerHTML, /Unknown Title/);
-  assert.match(album.innerHTML, /View Tracks/);
+  assert.match(series.innerHTML, /class="media-subtitle">Series</);
+  assert.ok(album.innerHTML.includes(`${SERVER}/Items/h3-bd/Images/Backdrop?maxWidth=240`));
+  assert.match(album.innerHTML, /class="media-title">Unknown Title</);
+  assert.match(album.innerHTML, /class="media-subtitle">Album</);
+  assert.match(album.innerHTML, /row-thumb-square/);
 });
 
 test('search without a term or a media type does not hit the server', async () => {
@@ -1118,10 +1257,13 @@ test('deselecting every media type drops the reply of a search still in flight',
   assert.equal(results.children.length, 0);
 });
 
-test('choosing a search result loads the full item before playing it', async () => {
-  const { client, http, posted } = createClient();
-  http.reply = byPath({ '/Items/h1': { Id: 'h1', Type: 'Movie', Name: 'Star Drift' } });
-  const hint = { ItemId: 'h1', Type: 'Movie', Name: 'Star Drift' };
+test('choosing a search result loads the full item before playing or opening it', async () => {
+  const { client, document, http, posted } = createClient();
+  http.reply = byPath({
+    '/Items/h1': { Id: 'h1', Type: 'Episode', Name: 'Star Drift' },
+    '/Items/h2': { Id: 'h2', Type: 'Movie', Name: 'Paper Kite' },
+  });
+  const hint = { ItemId: 'h1', Type: 'Episode', Name: 'Star Drift' };
   const item = client.createSearchItemElement(hint);
 
   const event = button(item, '.search-action-btn', 'select').click();
@@ -1136,6 +1278,13 @@ test('choosing a search result loads the full item before playing it', async () 
   item.click();
   await flush();
   assert.equal(posted.length, 2, 'clicking the row selects the result too');
+
+  // A movie opens its page instead of playing.
+  client.createSearchItemElement({ ItemId: 'h2', Type: 'Movie', Name: 'Paper Kite' }).click();
+  await flush();
+  assert.equal(client.detailItem.Id, 'h2');
+  assert.equal(document.getElementById('detailView').style.display, 'block');
+  assert.equal(posted.length, 2);
 });
 
 test('opening a search result in Jellyfin posts its details page', () => {
@@ -1195,21 +1344,23 @@ test('media without an id or a server is not played', async () => {
   assert.equal(client.buildStreamUrl(null), null);
 });
 
-test('an item id is URL-encoded in its Jellyfin link and escaped in the selection lookup', () => {
-  const { client, document, posted } = createClient();
+test('an item id is URL-encoded in its link and requests and escaped in the card lookup', () => {
+  const { client, document, http, posted } = createClient();
   const selectors = [];
-  const querySelector = document.querySelector;
-  document.querySelector = (selector) => {
+  const querySelectorAll = document.querySelectorAll;
+  document.querySelectorAll = (selector) => {
     selectors.push(selector);
-    return querySelector(selector);
+    return querySelectorAll(selector);
   };
   const item = { Id: 'a"b\\c&d', Type: 'Movie', Name: 'Odd' };
 
   client.openInJellyfin(item);
   client.selectMediaItem(item);
+  client.showUserData(item.Id, { favorite: true });
 
   assert.equal(posted[0].data.url, `${SERVER}/web/index.html#!/details?id=a%22b%5Cc%26d`);
-  assert.ok(selectors.includes('.media-item[data-item-id="a\\"b\\\\c&d"]'), selectors.join(' | '));
+  assert.equal(http.requests[0].path, '/Items/a%22b%5Cc%26d');
+  assert.ok(selectors.includes('[data-item-id="a\\"b\\\\c&d"]'), selectors.join(' | '));
 });
 
 test('opening in Jellyfin needs a server and an item', () => {
@@ -1222,28 +1373,38 @@ test('opening in Jellyfin needs a server and an item', () => {
   assert.equal(posted.length, 0);
 });
 
-test('selecting a series opens the episode picker with its seasons', async () => {
+test('selecting a series opens its page with its seasons', async () => {
   const { client, document, http } = createClient();
-  http.reply = () => ({
-    Items: [
-      { Id: 'x1', IndexNumber: 1, Name: 'Season One' },
-      { Id: 'x0', IndexNumber: 0, Name: 'Specials' },
-      { Id: 'extras', IndexNumber: null, Name: 'Extras' },
-      { Id: 'nameless', IndexNumber: null },
-    ],
+  http.reply = byPath({
+    '/Shows/s1/Seasons': {
+      Items: [
+        { Id: 'x1', IndexNumber: 1, Name: 'Season One' },
+        { Id: 'x0', IndexNumber: 0, Name: 'Specials' },
+        { Id: 'extras', IndexNumber: null, Name: 'Extras' },
+        { Id: 'nameless', IndexNumber: null },
+      ],
+    },
+    '/Shows/NextUp': { Items: [] },
+    '/Shows/s1/Episodes': { Items: [] },
   });
 
   client.selectMediaItem({ Id: 's1', Type: 'Series', Name: 'Show' });
   await flush();
+  await flush();
 
   assert.equal(http.requests[0].path, '/Shows/s1/Seasons');
+  assert.equal(document.getElementById('detailView').style.display, 'block');
   assert.equal(document.getElementById('episodeSection').style.display, 'block');
   assert.equal(document.getElementById('mainContent').style.display, 'none');
-  assert.equal(document.getElementById('playEpisodeBtn').disabled, true);
-  assert.match(document.getElementById('episodeList').innerHTML, /Select a season/);
+  assert.match(document.getElementById('detailInfo').innerHTML, /detail-title">Show</);
+  assert.match(document.getElementById('detailActions').innerHTML, /id="playEpisodeBtn"/);
+  assert.equal(
+    document.getElementById('playEpisodeBtn').style.display,
+    'none',
+    'with no next episode the main button stays hidden'
+  );
 
   const select = document.getElementById('seasonSelect');
-  assert.match(select.innerHTML, /Select a season\.\.\./);
   assert.deepEqual(
     select.children.map((option) => [option.value, option.textContent]),
     [
@@ -1252,10 +1413,16 @@ test('selecting a series opens the episode picker with its seasons', async () =>
       ['extras', 'Extras'],
     ]
   );
+  // Without a next episode the page opens on the first numbered season.
+  assert.equal(select.value, 'x1');
+  const episodes = http.requests.find((request) => request.path === '/Shows/s1/Episodes');
+  assert.equal(episodes.params.get('seasonId'), 'x1');
+  assert.match(document.getElementById('episodeList').innerHTML, /No episodes found/);
 });
 
 test('seasons of a previously opened series are discarded', async () => {
   const { client, document, http } = createClient();
+  client.selectedItem = { Id: 'b', Type: 'Series' };
 
   const first = client.showEpisodeSelection({ Id: 'a' });
   const second = client.showEpisodeSelection({ Id: 'b' });
@@ -1267,6 +1434,8 @@ test('seasons of a previously opened series are discarded', async () => {
     );
   pending('/Shows/NextUp', 'b').resolve({ Items: [] });
   pending('/Shows/b/Seasons').resolve({ Items: [{ Id: 'b1', IndexNumber: 1 }] });
+  await flush();
+  pending('/Shows/b/Episodes').resolve({ Items: [] });
   await second;
   pending('/Shows/NextUp', 'a').resolve({ Items: [{ Id: 'a1e1', SeasonId: 'a1' }] });
   pending('/Shows/a/Seasons').resolve({ Items: [{ Id: 'a1', IndexNumber: 1 }] });
@@ -1277,15 +1446,16 @@ test('seasons of a previously opened series are discarded', async () => {
     ['b1']
   );
   // The stale series' next episode must not open its season either.
-  assert.equal(document.getElementById('seasonSelect').value, '');
+  assert.equal(document.getElementById('seasonSelect').value, 'b1');
   assert.equal(
-    http.requests.some((request) => request.path.endsWith('/Episodes')),
+    http.requests.some((request) => request.path === '/Shows/a/Episodes'),
     false
   );
+  assert.equal(client.selectedEpisode, null);
 });
 
-test('a series opens on the season of its next episode, with that episode selected', async () => {
-  const { client, document, http } = createClient();
+test('a series opens on the season of its next episode, which its main button plays', async () => {
+  const { client, document, http, posted } = createClient();
   http.reply = byPath({
     '/Shows/s1/Seasons': {
       Items: [
@@ -1297,7 +1467,11 @@ test('a series opens on the season of its next episode, with that episode select
       assert.equal(request.params.get('SeriesId'), 's1');
       assert.equal(request.params.get('UserId'), 'user-1');
       assert.equal(request.params.get('Limit'), '1');
-      return { Items: [{ Id: 'e2', SeasonId: 'x2', Type: 'Episode' }] };
+      return {
+        Items: [
+          { Id: 'e2', SeasonId: 'x2', Type: 'Episode', ParentIndexNumber: 2, IndexNumber: 2 },
+        ],
+      };
     },
     '/Shows/s1/Episodes': {
       Items: [
@@ -1316,34 +1490,41 @@ test('a series opens on the season of its next episode, with that episode select
   assert.equal(episodesRequest.params.get('seasonId'), 'x2');
   const [first, second] = document.getElementById('episodeList').children;
   assert.equal(first.classList.contains('selected'), false);
-  assert.equal(second.classList.contains('selected'), true);
+  assert.equal(second.classList.contains('selected'), true, 'the next episode is marked');
   assert.equal(client.selectedEpisode.Id, 'e2');
-  assert.equal(document.getElementById('playEpisodeBtn').disabled, false);
-  assert.equal(document.getElementById('openEpisodeInJellyfinBtn').disabled, false);
+
+  const play = document.getElementById('playEpisodeBtn');
+  assert.notEqual(play.style.display, 'none');
+  assert.equal(play.querySelector('.label').textContent, 'Play S2:E2');
+
+  play.click();
+  assert.deepEqual(
+    posted.map((message) => message.data.streamUrl),
+    [streamUrl('Videos', 'e2')]
+  );
 });
 
-test('a series with no next episode, or a failed Next Up request, waits for a season', async () => {
-  for (const nextUp of [{ Items: [] }, new Error('offline'), { Items: [{ SeasonId: 'gone' }] }]) {
+test('a series with no next episode, or a failed Next Up request, opens its first season', async () => {
+  for (const nextUp of [{ Items: [] }, new Error('offline')]) {
     const { client, document, http } = createClient();
     http.reply = byPath({
       '/Shows/s1/Seasons': { Items: [{ Id: 'x1', IndexNumber: 1 }] },
       '/Shows/NextUp': nextUp,
+      '/Shows/s1/Episodes': { Items: [] },
     });
 
     client.selectMediaItem({ Id: 's1', Type: 'Series', Name: 'Show' });
     await flush();
+    await flush();
 
-    assert.equal(document.getElementById('seasonSelect').value, '');
-    assert.deepEqual(
-      document.getElementById('seasonSelect').children.map((option) => option.value),
-      ['x1']
-    );
-    assert.match(document.getElementById('episodeList').innerHTML, /Select a season/);
+    assert.equal(document.getElementById('seasonSelect').value, 'x1');
+    assert.ok(http.requests.some((request) => request.path === '/Shows/s1/Episodes'));
     assert.equal(client.selectedEpisode, null);
+    assert.equal(document.getElementById('playEpisodeBtn').style.display, 'none');
   }
 });
 
-test('seasons are listed before Next Up answers, and a season picked meanwhile is kept', async () => {
+test('the seasons wait for Next Up, so the page opens on the season of the next episode', async () => {
   const { client, document, http } = createClient();
   client.selectedItem = { Id: 's1', Type: 'Series' };
   const opened = client.showEpisodeSelection({ Id: 's1' });
@@ -1357,39 +1538,37 @@ test('seasons are listed before Next Up answers, and a season picked meanwhile i
   });
   await flush();
   const select = document.getElementById('seasonSelect');
+  assert.equal(select.children.length, 0, 'no season is offered before Next Up answers');
+  assert.equal(select.disabled, true);
+  assert.match(select.innerHTML, /Loading seasons/);
+
+  pending('/Shows/NextUp').resolve({ Items: [{ Id: 'e9', SeasonId: 'x2' }] });
+  await flush();
   assert.deepEqual(
     select.children.map((option) => option.value),
-    ['x1', 'x2'],
-    'the seasons do not wait for Next Up'
+    ['x1', 'x2']
   );
-
-  select.value = 'x1';
-  pending('/Shows/NextUp').resolve({ Items: [{ Id: 'e9', SeasonId: 'x2' }] });
+  assert.equal(select.disabled, false);
+  assert.equal(select.value, 'x2');
+  pending('/Shows/s1/Episodes').resolve({ Items: [] });
   await opened;
-
-  assert.equal(select.value, 'x1');
-  assert.equal(
-    http.requests.some((request) => request.path.endsWith('/Episodes')),
-    false
-  );
 });
 
 test('going back before the seasons and Next Up answer loads and selects nothing', async () => {
   const { client, document, http } = createClient();
-  client.selectedItem = { Id: 's1', Type: 'Series' };
-  const opened = client.showEpisodeSelection({ Id: 's1' });
+  client.openDetail({ Id: 's1', Type: 'Series', Name: 'Show' });
   const pending = (path) => http.requests.find((request) => request.path === path);
 
   // Back, while both requests are still out.
-  client.hideEpisodeSelection();
+  assert.equal(client.goBack(), true);
   pending('/Shows/s1/Seasons').resolve({ Items: [{ Id: 'x1', IndexNumber: 1 }] });
   pending('/Shows/NextUp').resolve({ Items: [{ Id: 'e1', SeasonId: 'x1' }] });
-  await opened;
+  await flush();
 
   assert.equal(
     document.getElementById('seasonSelect').children.length,
     0,
-    'the hidden picker gets no seasons'
+    'the hidden page gets no seasons'
   );
 
   assert.equal(
@@ -1398,10 +1577,12 @@ test('going back before the seasons and Next Up answer loads and selects nothing
   );
   assert.equal(client.selectedEpisode, null);
   assert.equal(document.getElementById('episodeSection').style.display, 'none');
+  assert.equal(document.getElementById('detailView').style.display, 'none');
+  assert.equal(document.getElementById('mainContent').style.display, 'block');
 });
 
-test('the next episode is scrolled into view when the series opens, not on a quiet reload', async () => {
-  const { client, document, http } = createClient();
+test('the next episode is marked when the series opens and stays so through a quiet reload', async () => {
+  const { client, document, http, scrolls } = createClient();
   const scrolled = [];
   const createElement = document.createElement;
   document.createElement = (tag) => {
@@ -1409,7 +1590,6 @@ test('the next episode is scrolled into view when the series opens, not on a qui
     el.scrollIntoView = (options) => scrolled.push([el.dataset.episodeId, plain(options)]);
     return el;
   };
-  showHomeTab(document);
   http.reply = byPath({
     '/Shows/s1/Seasons': { Items: [{ Id: 'x1', IndexNumber: 1 }] },
     '/Shows/NextUp': { Items: [{ Id: 'e2', SeasonId: 'x1' }] },
@@ -1424,11 +1604,19 @@ test('the next episode is scrolled into view when the series opens, not on a qui
   client.selectMediaItem({ Id: 's1', Type: 'Series', Name: 'Show' });
   await flush();
   await flush();
-  assert.deepEqual(scrolled, [['e2', { block: 'nearest' }]]);
+  const marked = () =>
+    document
+      .getElementById('episodeList')
+      .children.filter((row) => row.classList.contains('selected'))
+      .map((row) => row.dataset.episodeId);
+  assert.deepEqual(marked(), ['e2']);
+  const scrollsOnOpen = scrolls.length;
 
   await client.refreshVisibleContent();
-  assert.equal(scrolled.length, 1, 'a quiet reload leaves the scroll position alone');
+  assert.deepEqual(scrolled, [], 'no row is scrolled to');
+  assert.equal(scrolls.length, scrollsOnOpen, 'a quiet reload leaves the scroll position alone');
   assert.equal(client.selectedEpisode.Id, 'e2');
+  assert.deepEqual(marked(), ['e2']);
 });
 
 test('an unavailable next episode opens its season without selecting it', async () => {
@@ -1444,9 +1632,11 @@ test('an unavailable next episode opens its season without selecting it', async 
   await flush();
 
   assert.equal(document.getElementById('seasonSelect').value, 'x1');
-  assert.equal(document.getElementById('episodeList').children.length, 1);
+  const [row, ...others] = document.getElementById('episodeList').children;
+  assert.deepEqual(others, []);
+  assert.equal(row.classList.contains('selected'), false);
   assert.equal(client.selectedEpisode, null);
-  assert.equal(document.getElementById('playEpisodeBtn').disabled, true);
+  assert.equal(document.getElementById('playEpisodeBtn').style.display, 'none');
 });
 
 test('a failed season request is reported in the episode list', async () => {
@@ -1461,7 +1651,7 @@ test('a failed season request is reported in the episode list', async () => {
   assert.match(document.getElementById('episodeList').innerHTML, /Failed to load seasons/);
 });
 
-test('episodes are listed with unavailable ones marked and not selectable', async () => {
+test('episodes are listed with unavailable ones marked and not playable', async () => {
   const { client, document, http, posted } = createClient();
   client.selectedItem = { Id: 's1', Type: 'Series' };
   http.reply = () => ({
@@ -1488,9 +1678,11 @@ test('episodes are listed with unavailable ones marked and not selectable', asyn
 
   const [pilot, ...unavailable] = document.getElementById('episodeList').children;
   assert.equal(pilot.dataset.available, 'true');
-  assert.ok(pilot.innerHTML.includes('1. &lt;b&gt;Pilot&lt;/b&gt;'));
-  assert.ok(pilot.innerHTML.includes(`${SERVER}/Items/e1/Images/Primary?maxWidth=120`));
+  assert.ok(pilot.innerHTML.includes('<span class="ep-number">1</span>&lt;b&gt;Pilot&lt;/b&gt;'));
+  assert.ok(!pilot.innerHTML.includes('<b>'));
+  assert.ok(pilot.innerHTML.includes(`${SERVER}/Items/e1/Images/Primary?maxWidth=400`));
   assert.match(pilot.innerHTML, /42m/);
+  assert.match(pilot.innerHTML, /class="ep-main"/);
   assert.deepEqual(
     unavailable.map((el) => [el.dataset.available, el.classList.contains('unavailable')]),
     [
@@ -1499,31 +1691,33 @@ test('episodes are listed with unavailable ones marked and not selectable', asyn
       ['false', true],
     ]
   );
-  assert.ok(unavailable[0].innerHTML.includes('2. Episode 2'));
-  assert.ok(unavailable[0].innerHTML.includes(`${SERVER}/Items/s1/Images/Thumb?maxWidth=120`));
-  assert.ok(unavailable[2].innerHTML.includes('?. Episode ?'));
+  assert.ok(unavailable[0].innerHTML.includes('<span class="ep-number">2</span>Episode 2'));
+  assert.ok(unavailable[0].innerHTML.includes(`${SERVER}/Items/s1/Images/Thumb?maxWidth=400`));
+  assert.ok(unavailable[0].innerHTML.includes('Episode not available on server'));
+  assert.doesNotMatch(unavailable[0].innerHTML, /ep-main/);
+  assert.equal(unavailable[0].title, 'This episode is not available on the server');
+  assert.ok(unavailable[2].innerHTML.includes('Episode ?'));
+  assert.doesNotMatch(unavailable[2].innerHTML, /ep-number/);
 
   unavailable[0].click();
-  assert.equal(client.selectedEpisode, null);
+  assert.deepEqual(posted, []);
 
+  // A click on an available episode plays it; the row is not "selected".
   pilot.click();
-  assert.equal(pilot.classList.contains('selected'), true);
-  assert.equal(client.selectedEpisode.Id, 'e1');
-  assert.equal(document.getElementById('playEpisodeBtn').disabled, false);
-  assert.equal(document.getElementById('openEpisodeInJellyfinBtn').disabled, false);
-
-  client.openSelectedEpisodeInJellyfin();
-  client.playSelectedEpisode();
+  assert.ok(!client.selectedEpisode);
+  const open = pilot.querySelector('.ep-open').click();
+  assert.equal(open.stopped, true);
   assert.deepEqual(
     posted.map((message) => message.name),
-    ['open-external-url', 'play-media']
+    ['play-media', 'open-external-url']
   );
-  assert.equal(posted[0].data.url, `${SERVER}/web/index.html#!/details?id=e1`);
-  assert.equal(posted[1].data.streamUrl, streamUrl('Videos', 'e1'));
+  assert.equal(posted[0].data.streamUrl, streamUrl('Videos', 'e1'));
+  assert.equal(posted[1].data.url, `${SERVER}/web/index.html#!/details?id=e1`);
 });
 
-test('playing an episode closes the episode picker', async () => {
+test('playing an episode leaves the series page open', async () => {
   const { client, document, posted } = createClient();
+  document.getElementById('detailView').style.display = 'block';
   document.getElementById('episodeSection').style.display = 'block';
   document.getElementById('mainContent').style.display = 'none';
   document.getElementById('episodeList').innerHTML = '<div>episodes</div>';
@@ -1533,11 +1727,15 @@ test('playing an episode closes the episode picker', async () => {
   await flush();
 
   assert.equal(posted.length, 1);
-  assert.equal(document.getElementById('episodeSection').style.display, 'none');
-  assert.equal(document.getElementById('mainContent').style.display, 'block');
-  assert.equal(document.getElementById('episodeList').innerHTML, '');
-  assert.equal(document.getElementById('playEpisodeBtn').disabled, true);
-  assert.equal(client.selectedEpisode, null);
+  assert.equal(posted[0].data.streamUrl, streamUrl('Videos', 'e1'));
+  assert.equal(document.getElementById('detailView').style.display, 'block');
+  assert.equal(document.getElementById('episodeSection').style.display, 'block');
+  assert.equal(document.getElementById('mainContent').style.display, 'none');
+  assert.equal(document.getElementById('episodeList').innerHTML, '<div>episodes</div>');
+  assert.equal(client.selectedEpisode.Id, 'e1');
+
+  client.openSelectedEpisodeInJellyfin();
+  assert.equal(posted[1].data.url, `${SERVER}/web/index.html#!/details?id=e1`);
 });
 
 test('without a selected episode the episode buttons do nothing', () => {
@@ -1549,41 +1747,49 @@ test('without a selected episode the episode buttons do nothing', () => {
   assert.equal(posted.length, 0);
 });
 
-test('choosing another season, or one without episodes, leaves no episode to play', async () => {
+test('choosing another season keeps the next episode as the main button target', async () => {
   const { client, document, http } = createClient();
   client.selectedItem = { Id: 's1', Type: 'Series' };
+  const list = document.getElementById('episodeList');
+  const play = () => document.getElementById('playEpisodeBtn');
+  const label = () => (play().querySelector('.label') || play()).textContent;
   http.reply = () => ({ Items: [{ Id: 'e1', IndexNumber: 1, MediaSources: [{}] }] });
   await client.loadEpisodes('x1');
-  document.getElementById('episodeList').children[0].click();
-  assert.equal(document.getElementById('playEpisodeBtn').disabled, false);
+  client.selectedEpisode = { Id: 'e1', Type: 'Episode', ParentIndexNumber: 1, IndexNumber: 1 };
+  client.renderEpisodeTarget();
+  assert.equal(list.children[0].classList.contains('selected'), true);
+  assert.notEqual(play().style.display, 'none');
+  assert.equal(label(), 'Play S1:E1');
 
+  // Another season lists other episodes; the next episode is still the next one.
+  http.reply = () => ({ Items: [{ Id: 'e5', IndexNumber: 5, MediaSources: [{}] }] });
   await client.loadEpisodes('x2');
-  assert.equal(client.selectedEpisode, null, 'the other season shows no selected row');
-  assert.equal(document.getElementById('playEpisodeBtn').disabled, true);
+  assert.equal(list.children[0].classList.contains('selected'), false, 'no row of x2 is marked');
+  assert.equal(client.selectedEpisode.Id, 'e1');
+  assert.notEqual(play().style.display, 'none');
 
-  document.getElementById('episodeList').children[0].click();
   http.reply = () => ({ Items: [] });
   await client.loadEpisodes('x3');
-  assert.match(document.getElementById('episodeList').innerHTML, /No episodes found/);
-  assert.equal(client.selectedEpisode, null);
-  assert.equal(document.getElementById('openEpisodeInJellyfinBtn').disabled, true);
+  assert.match(list.innerHTML, /No episodes found/);
+  assert.equal(client.selectedEpisode.Id, 'e1');
 });
 
-test('a quiet reload that comes back empty clears the selected episode', async () => {
+test('a quiet reload that finds no next episode and no episodes clears the target', async () => {
   const { client, document, http } = createClient();
   client.selectedItem = { Id: 's1', Type: 'Series' };
   document.getElementById('episodeSection').style.display = 'block';
   document.getElementById('seasonSelect').value = 'x1';
   http.reply = () => ({ Items: [{ Id: 'e1', IndexNumber: 1, MediaSources: [{}] }] });
   await client.loadEpisodes('x1');
-  document.getElementById('episodeList').children[0].click();
+  client.selectedEpisode = { Id: 'e1', Type: 'Episode', IndexNumber: 1 };
+  client.renderEpisodeTarget();
 
-  http.reply = () => ({ Items: [] });
+  http.reply = byPath({ '/Shows/NextUp': { Items: [] }, '/Shows/s1/Episodes': { Items: [] } });
   await client.refreshVisibleContent();
 
   assert.match(document.getElementById('episodeList').innerHTML, /No episodes found/);
   assert.equal(client.selectedEpisode, null);
-  assert.equal(document.getElementById('playEpisodeBtn').disabled, true);
+  assert.equal(document.getElementById('playEpisodeBtn').style.display, 'none');
 });
 
 test('episodes are not requested until a season is chosen, and failures are shown', async () => {
@@ -1628,25 +1834,41 @@ test('the music view picks the albums, artists or songs endpoint', async () => {
   assert.equal(http.requests[0].path, '/Items');
   assert.equal(http.requests[0].params.get('IncludeItemTypes'), 'MusicAlbum');
   assert.equal(http.requests[0].params.get('Genres'), 'Jazz');
-  assert.match(list.children[0].innerHTML, /Nora Vale — 1959 · 5 tracks/);
-  assert.match(list.children[0].innerHTML, /View Tracks/);
+  assert.equal(list.children[0].classList.contains('card-square'), true);
+  assert.match(
+    list.children[0].innerHTML,
+    /class="media-title" title="Glass Avenue">Glass Avenue</
+  );
+  assert.match(list.children[0].innerHTML, /class="media-subtitle">Nora Vale · 1959</);
 
   view.value = 'artists';
   http.reply = () => ({ Items: [{ Id: 'ar1', Type: 'MusicArtist', Name: 'Nora Vale' }] });
   await client.loadMusic();
   assert.equal(http.requests[1].path, '/Artists');
   assert.equal(http.requests[1].params.get('Genres'), 'Jazz');
-  assert.match(list.children[0].innerHTML, /media-subtitle">Artist</);
-  assert.match(list.children[0].innerHTML, /View Albums/);
+  assert.equal(list.children[0].classList.contains('card-round'), true);
+  assert.match(list.children[0].innerHTML, /class="media-title" title="Nora Vale">Nora Vale</);
+  assert.doesNotMatch(list.children[0].innerHTML, /media-subtitle/);
 
   view.value = 'songs';
   http.reply = () => ({
-    Items: [{ Id: 't1', Type: 'Audio', Name: 'First Light', AlbumArtist: 'Nora', Album: 'GA' }],
+    Items: [
+      {
+        Id: 't1',
+        Type: 'Audio',
+        Name: 'First Light',
+        AlbumArtist: 'Nora',
+        Album: 'GA',
+        RunTimeTicks: 225 * 10000000,
+      },
+    ],
   });
   await client.loadMusic();
   assert.equal(http.requests[2].params.get('IncludeItemTypes'), 'Audio');
-  assert.match(list.children[0].innerHTML, /Nora — GA/);
-  assert.match(list.children[0].innerHTML, />Play</);
+  assert.equal(list.children[0].classList.contains('song-row'), true, 'songs are rows');
+  assert.match(list.children[0].innerHTML, /class="media-subtitle">Nora · GA</);
+  assert.match(list.children[0].innerHTML, /class="row-duration">3:45</);
+  assert.match(list.children[0].innerHTML, /aria-label="Play: First Light"/);
 });
 
 test('empty and failed music requests are reported', async () => {
@@ -1675,7 +1897,7 @@ test('empty and failed music requests are reported', async () => {
   assert.match(list.innerHTML, /No items found/);
 });
 
-test('choosing an artist lists their albums', async () => {
+test('choosing an artist opens their page with their albums', async () => {
   const { client, document, http } = createClient();
   const artist = { Id: 'ar1', Type: 'MusicArtist', Name: 'North/South & <Friends>' };
   const item = client.createMusicItemElement(artist, 'artist');
@@ -1687,24 +1909,30 @@ test('choosing an artist lists their albums', async () => {
   const [request] = http.requests;
   assert.equal(request.params.get('AlbumArtistIds'), 'ar1');
   assert.equal(request.params.get('IncludeItemTypes'), 'MusicAlbum');
+  assert.equal(document.getElementById('detailView').style.display, 'block');
+  assert.equal(document.getElementById('artistAlbumsSection').style.display, 'block');
+  assert.equal(document.getElementById('mainContent').style.display, 'none');
+  const info = document.getElementById('detailInfo').innerHTML;
+  assert.ok(info.includes('North/South &amp; &lt;Friends&gt;'));
+  assert.ok(!info.includes('<Friends>'));
   assert.ok(
     document
-      .getElementById('musicList')
+      .getElementById('artistAlbumsList')
       .innerHTML.includes('No albums found for North/South &amp; &lt;Friends&gt;')
   );
 
   http.reply = () => ({ Items: [{ Id: 'al1', Type: 'MusicAlbum', Name: 'Low Tide' }] });
   await client.showArtistAlbums(artist);
-  assert.equal(document.getElementById('musicList').children[0].dataset.itemId, 'al1');
+  assert.equal(document.getElementById('artistAlbumsList').children[0].dataset.itemId, 'al1');
 
   http.reply = () => {
     throw new Error('offline');
   };
   await client.showArtistAlbums(artist);
-  assert.match(document.getElementById('musicList').innerHTML, /Failed to load albums/);
+  assert.match(document.getElementById('artistAlbumsList').innerHTML, /Failed to load albums/);
 });
 
-test('choosing an album shows its tracks and clicking a track plays it', async () => {
+test('choosing an album opens its page with its tracks, and clicking a track plays it', async () => {
   const { client, document, http, posted } = createClient();
   const album = { Id: 'al1', Type: 'MusicAlbum', Name: 'Glass Avenue', AlbumArtist: 'Nora Vale' };
   http.reply = () => ({
@@ -1715,23 +1943,32 @@ test('choosing an album shows its tracks and clicking a track plays it', async (
   });
 
   client.createMusicItemElement(album, 'album').click();
+  assert.equal(
+    document.getElementById('playAllTracksBtn').disabled,
+    true,
+    'Play All waits for the tracks'
+  );
   await flush();
 
   assert.equal(http.requests[0].params.get('ParentId'), 'al1');
   assert.equal(document.getElementById('albumTracksSection').style.display, 'block');
+  assert.equal(document.getElementById('detailView').style.display, 'block');
   assert.equal(document.getElementById('mainContent').style.display, 'none');
-  assert.equal(document.getElementById('albumTracksTitle').textContent, 'Glass Avenue — Nora Vale');
+  const info = document.getElementById('detailInfo').innerHTML;
+  assert.match(info, /detail-title">Glass Avenue</);
+  assert.match(info, /Nora Vale/);
+  assert.match(document.getElementById('detailActions').innerHTML, /id="openAlbumInJellyfinBtn"/);
   assert.equal(document.getElementById('playAllTracksBtn').disabled, false);
   assert.equal(client.selectedAlbum, album);
   assert.equal(client.albumTracks.length, 2);
 
   const [first, second] = document.getElementById('albumTracksList').children;
   assert.ok(first.innerHTML.includes('First &lt;Light&gt;'));
-  assert.match(first.innerHTML, /Nora, Teo/);
+  assert.match(first.innerHTML, /track-artist">Nora, Teo</);
   assert.match(second.innerHTML, /track-number">2</);
   assert.match(second.innerHTML, /Track 2/);
-  assert.match(second.innerHTML, /track-artist">Nora Vale</);
-  assert.match(second.innerHTML, /9m/);
+  assert.doesNotMatch(second.innerHTML, /track-artist/, 'the album artist is not repeated');
+  assert.match(second.innerHTML, /track-duration">9:00</);
 
   second.click();
   assert.equal(second.classList.contains('selected'), true);
@@ -1740,11 +1977,17 @@ test('choosing an album shows its tracks and clicking a track plays it', async (
     { name: 'play-media', data: { streamUrl: streamUrl('Audio', 't2'), title: 'Unknown Title' } },
   ]);
 
-  client.openAlbumInJellyfin();
+  document.getElementById('openAlbumInJellyfinBtn').click();
   assert.equal(posted[1].data.url, `${SERVER}/web/index.html#!/details?id=al1`);
+  document.getElementById('playAllTracksBtn').click();
+  assert.equal(posted[2].name, 'play-media-list');
+  assert.deepEqual(
+    posted[2].data.items.map((entry) => entry.title),
+    ['First <Light>', 'Unknown Title']
+  );
 });
 
-test('playing a track keeps the album view open when the episode picker was never opened', async () => {
+test('playing a track keeps the album page open', async () => {
   const { client, document, http } = createClient();
   http.reply = () => ({
     Items: [{ Id: 't1', Type: 'Audio', Name: 'First Light', IndexNumber: 1 }],
@@ -1757,6 +2000,7 @@ test('playing a track keeps the album view open when the episode picker was neve
   document.getElementById('albumTracksList').children[0].click();
 
   assert.equal(document.getElementById('albumTracksSection').style.display, 'block');
+  assert.equal(document.getElementById('detailView').style.display, 'block');
   assert.equal(document.getElementById('mainContent').style.display, 'none');
 });
 
@@ -1767,7 +2011,6 @@ test('an album without tracks or with a failed request says so', async () => {
   http.reply = () => ({ Items: [] });
   await client.showAlbumTracks({ Id: 'al1', Name: 'Empty' });
   assert.match(list.innerHTML, /No tracks found/);
-  assert.equal(document.getElementById('albumTracksTitle').textContent, 'Empty');
   assert.equal(client.albumTracks.length, 0);
 
   http.reply = () => {
@@ -1833,35 +2076,94 @@ test('without the plugin bridge play all opens only the first track', () => {
   assert.deepEqual(opened, [{ url: streamUrl('Audio', 't1'), target: '_blank' }]);
 });
 
-test('closing the album view resets album state', () => {
-  const { client, document } = createClient();
-  document.getElementById('albumTracksSection').style.display = 'block';
-  document.getElementById('albumTracksList').innerHTML = '<div>tracks</div>';
-  client.selectedAlbum = { Id: 'al1' };
-  client.albumTracks = [{ Id: 't1' }];
+test('going back from an album page resets album state and shows the lists again', async () => {
+  const { client, document, http, posted } = createClient();
+  http.reply = () => ({ Items: [{ Id: 't1', Type: 'Audio', Name: 'First Light' }] });
+  client.openDetail({ Id: 'al1', Type: 'MusicAlbum', Name: 'Empty' });
+  await flush();
+  assert.equal(client.albumTracks.length, 1);
 
-  client.hideAlbumTracks();
+  assert.equal(client.goBack(), true);
 
   assert.equal(document.getElementById('albumTracksSection').style.display, 'none');
+  assert.equal(document.getElementById('detailView').style.display, 'none');
   assert.equal(document.getElementById('mainContent').style.display, 'block');
   assert.equal(document.getElementById('albumTracksList').innerHTML, '');
-  assert.equal(document.getElementById('playAllTracksBtn').disabled, true);
-  assert.equal(document.getElementById('openAlbumInJellyfinBtn').disabled, true);
   assert.equal(client.selectedAlbum, null);
   assert.equal(client.albumTracks.length, 0);
 
   client.openAlbumInJellyfin();
+  client.playAllAlbumTracks();
+  assert.equal(posted.length, 0);
 });
 
-test('hiding the main content closes the episode and album views without reopening the list', () => {
+test('Back returns to the page before, and then to the list', async () => {
+  const { client, document, http } = createClient();
+  http.reply = () => ({ Items: [] });
+  const artist = { Id: 'ar1', Type: 'MusicArtist', Name: 'Nora Vale' };
+  const album = { Id: 'al1', Type: 'MusicAlbum', Name: 'Glass Avenue' };
+
+  client.openDetail(artist);
+  client.openDetail(album);
+  assert.equal(client.detailItem, album);
+  assert.equal(document.getElementById('albumTracksSection').style.display, 'block');
+  assert.equal(document.getElementById('artistAlbumsSection').style.display, 'none');
+
+  assert.equal(client.goBack(), true);
+  assert.equal(client.detailItem.Id, 'ar1');
+  assert.equal(document.getElementById('artistAlbumsSection').style.display, 'block');
+  assert.equal(document.getElementById('albumTracksSection').style.display, 'none');
+
+  assert.equal(client.goBack(), true);
+  assert.equal(client.detailItem, null);
+  assert.equal(document.getElementById('detailView').style.display, 'none');
+  assert.equal(document.getElementById('mainContent').style.display, 'block');
+  assert.equal(client.goBack(), false, 'nothing to go back from on the lists');
+  await flush();
+});
+
+test('an item page fills in the full item when it arrives, with every name escaped', async () => {
+  const { client, document, http } = createClient();
+  client.openDetail({ Id: 'm1', Type: 'Movie', Name: 'Quiet Harbor', ProductionYear: 1995 });
+  const info = document.getElementById('detailInfo');
+  assert.match(info.innerHTML, /detail-title">Quiet Harbor</);
+  assert.doesNotMatch(info.innerHTML, /detail-overview/);
+
+  const [request] = http.requests;
+  assert.equal(request.path, '/Items/m1');
+  assert.equal(request.params.get('userId'), 'user-1');
+  request.resolve({
+    Id: 'm1',
+    Type: 'Movie',
+    Name: '<b>Quiet Harbor</b>',
+    Overview: '<script>alert(1)</script>',
+    Genres: ['Drama', 'A & B'],
+    OfficialRating: 'PG',
+    CommunityRating: 7.84,
+    RunTimeTicks: 170 * 600000000,
+  });
+  await flush();
+
+  assert.ok(info.innerHTML.includes('&lt;b&gt;Quiet Harbor&lt;/b&gt;'));
+  assert.ok(info.innerHTML.includes('&lt;script&gt;alert(1)&lt;/script&gt;'));
+  assert.ok(!info.innerHTML.includes('<script>'));
+  assert.ok(!info.innerHTML.includes('<b>'));
+  assert.match(info.innerHTML, /rating-badge">PG</);
+  assert.match(info.innerHTML, /★ 7\.8/);
+  assert.match(info.innerHTML, /2h 50m/);
+  assert.match(info.innerHTML, /Ends at/);
+  assert.match(info.innerHTML, /detail-genres">Drama · A &amp; B</);
+  assert.equal(client.detailItem.Name, '<b>Quiet Harbor</b>');
+});
+
+test('hiding the main content closes the item page without reopening the list', () => {
   const { client, document } = createClient();
-  for (const id of ['mainContent', 'episodeSection', 'albumTracksSection']) {
-    document.getElementById(id).style.display = 'block';
-  }
+  const ids = ['mainContent', 'detailView', 'episodeSection', 'albumTracksSection'];
+  for (const id of ids) document.getElementById(id).style.display = 'block';
 
   client.hideMainContent();
 
-  for (const id of ['mainContent', 'episodeSection', 'albumTracksSection']) {
+  for (const id of ids) {
     assert.equal(document.getElementById(id).style.display, 'none', id);
   }
 });
@@ -2223,7 +2525,7 @@ test("a season's episodes get Watched and Favorite, pressed as on the server", a
 });
 
 test('marking an episode in the season list updates its card on Home too', async () => {
-  const { client, document, http, writes } = createWriteClient();
+  const { client, document, http, writes, posted } = createWriteClient();
   const userData = { Played: false, IsFavorite: false };
   const card = document
     .getElementById('nextUpList')
@@ -2240,8 +2542,9 @@ test('marking an episode in the season list updates its card on Home too', async
   const event = toggleOf(row, 'played').click();
   await flush();
 
-  assert.equal(event.stopped, true, 'the row must not be selected');
-  assert.equal(client.selectedEpisode, null);
+  assert.equal(event.stopped, true, 'the row must not play');
+  assert.ok(!client.selectedEpisode);
+  assert.equal(posted.length, 1, 'only the change reaches the plugin');
   assert.deepEqual(
     writes.map(({ method, url }) => `${method} ${url}`),
     [`POST ${SERVER}/UserPlayedItems/e1?userId=user-1`]
@@ -2270,4 +2573,244 @@ test('a failed toggle flashes red, then shows its unchanged state again', async 
   assert.equal(favorite.classList.contains('failed'), false);
   assert.equal(favorite.getAttribute('aria-pressed'), 'true');
   assert.equal(favorite.title, 'Remove from favorites');
+});
+
+test('opening a page cancels a search result still being looked up', async () => {
+  const { client, http, posted } = createClient();
+
+  const searchItem = client.selectSearchItem({ ItemId: 'h1', Type: 'Movie', Name: 'Star Drift' });
+  client.openDetail({ Id: 'm2', Type: 'Movie', Name: 'Paper Kite' });
+  http.requests[0].resolve({ Id: 'h1', Type: 'Movie', Name: 'Star Drift' });
+  await searchItem;
+
+  assert.equal(client.detailItem.Id, 'm2', 'the page that was opened stays');
+  assert.deepEqual(posted, []);
+});
+
+test('leaving a page cancels a search result still being looked up', async () => {
+  const { client, document, http } = createClient();
+
+  const searchItem = client.selectSearchItem({ ItemId: 'h1', Type: 'Movie', Name: 'Star Drift' });
+  // What a tab click does.
+  client.closeDetail();
+  http.requests[0].resolve({ Id: 'h1', Type: 'Movie', Name: 'Star Drift' });
+  await searchItem;
+
+  assert.equal(client.detailItem, null, 'the late result does not open its page');
+  assert.notEqual(document.getElementById('detailView').style.display, 'block');
+});
+
+test('playing something cancels a search result still being looked up', async () => {
+  const { client, http, posted } = createClient();
+
+  const searchItem = client.selectSearchItem({ ItemId: 'h1', Type: 'Episode', Name: 'Star Drift' });
+  client.playMedia({ Id: 'e2', Type: 'Episode', Name: 'Paper Kite' });
+  http.requests[0].resolve({ Id: 'h1', Type: 'Episode', Name: 'Star Drift' });
+  await searchItem;
+
+  assert.deepEqual(
+    posted.map((message) => message.data.streamUrl),
+    [streamUrl('Videos', 'e2')],
+    'only the episode that was played plays'
+  );
+});
+
+test('a refresh does not reload a season the series page has moved away from', async () => {
+  const { client, document, http } = createClient();
+  showHomeTab(document);
+  client.selectedItem = { Id: 's1', Type: 'Series' };
+  document.getElementById('episodeSection').style.display = 'block';
+  document.getElementById('seasonSelect').value = 'x1';
+  const seasons = {
+    x1: { Items: [{ Id: 'e11', IndexNumber: 1, MediaSources: [{}] }] },
+    x2: { Items: [{ Id: 'e21', IndexNumber: 1, MediaSources: [{}] }] },
+  };
+  http.reply = (request) => seasons[request.params.get('seasonId')];
+  await client.loadEpisodes('x1');
+  http.requests.length = 0;
+
+  http.reply = null;
+  const refreshed = client.refreshVisibleContent();
+  assert.equal(http.requests[0].path, '/Shows/NextUp');
+  // The season is changed while Next Up is still being asked.
+  document.getElementById('seasonSelect').value = 'x2';
+  const loaded = client.loadEpisodes('x2');
+  http.requests[1].resolve(seasons.x2);
+  await loaded;
+  http.reply = (request) => seasons[request.params.get('seasonId')];
+  http.requests[0].resolve({ Items: [{ Id: 'e11', Type: 'Episode', SeasonId: 'x1' }] });
+  await refreshed;
+
+  const list = document.getElementById('episodeList');
+  assert.equal(list.children[0].dataset.itemId, 'e21', 'the list stays on the season chosen');
+  assert.deepEqual(
+    http.requests.slice(2).map((r) => [r.path, r.params.get('seasonId')]),
+    [],
+    'nothing is asked for the season left'
+  );
+});
+
+test('Play All is enabled when the album tracks arrive before the full album', async () => {
+  const { client, document, http } = createClient();
+  client.openDetail({ Id: 'al1', Type: 'MusicAlbum', Name: 'Glass Avenue' });
+  const tracks = http.requests.find((r) => r.path === '/Items');
+  const album = http.requests.find((r) => r.path === '/Items/al1');
+
+  tracks.resolve({ Items: [{ Id: 't1', Type: 'Audio', Name: 'First Light' }] });
+  await flush();
+  assert.equal(document.getElementById('playAllTracksBtn').disabled, false);
+  album.resolve({ Id: 'al1', Type: 'MusicAlbum', Name: 'Glass Avenue', Overview: 'Slow.' });
+  await flush();
+
+  assert.match(document.getElementById('detailInfo').innerHTML, /Slow\./, 'the album filled in');
+  assert.equal(document.getElementById('playAllTracksBtn').disabled, false);
+});
+
+test('Play All is enabled when the full album arrives before the album tracks', async () => {
+  const { client, document, http } = createClient();
+  client.openDetail({ Id: 'al1', Type: 'MusicAlbum', Name: 'Glass Avenue' });
+  const tracks = http.requests.find((r) => r.path === '/Items');
+  const album = http.requests.find((r) => r.path === '/Items/al1');
+
+  album.resolve({ Id: 'al1', Type: 'MusicAlbum', Name: 'Glass Avenue', Overview: 'Slow.' });
+  await flush();
+  assert.equal(document.getElementById('playAllTracksBtn').disabled, true, 'nothing to play yet');
+  tracks.resolve({ Items: [{ Id: 't1', Type: 'Audio', Name: 'First Light' }] });
+  await flush();
+
+  assert.equal(document.getElementById('playAllTracksBtn').disabled, false);
+});
+
+function createKeyboardClient() {
+  const env = createClient();
+  const { document } = env;
+  const searchTab = document.getElementById('searchTabButton');
+  searchTab.classList.add('tab-button');
+  searchTab.dataset.tab = 'search';
+  env.searchClicks = 0;
+  searchTab.addEventListener('click', () => (env.searchClicks += 1));
+  env.press = (key) => {
+    const event = {
+      key,
+      metaKey: true,
+      altKey: false,
+      ctrlKey: false,
+      target: { tagName: 'BODY' },
+      prevented: false,
+      preventDefault() {
+        this.prevented = true;
+      },
+    };
+    env.client.handleKeydown(event);
+    return event;
+  };
+  return env;
+}
+
+test('Cmd+F opens Search, and does nothing while the sign-in dialog is open', () => {
+  const env = createKeyboardClient();
+  const { document } = env;
+
+  assert.equal(env.press('f').prevented, true);
+  assert.equal(env.searchClicks, 1, 'Search is shown when signed in');
+
+  document.getElementById('loginSection').style.display = 'block';
+  const event = env.press('f');
+  assert.equal(env.searchClicks, 1, 'the dialog keeps the page behind it as it is');
+  assert.equal(event.prevented, false);
+});
+
+test('Cmd+[ goes back, and does nothing while the sign-in dialog is open', () => {
+  const env = createKeyboardClient();
+  const { client, document } = env;
+  client.openDetail({ Id: 'm1', Type: 'Movie', Name: 'Quiet Harbor' });
+
+  document.getElementById('loginSection').style.display = 'block';
+  assert.equal(env.press('[').prevented, false);
+  assert.equal(client.detailItem.Id, 'm1', 'the page stays open behind the dialog');
+  assert.equal(document.getElementById('detailView').style.display, 'block');
+
+  document.getElementById('loginSection').style.display = 'none';
+  assert.equal(env.press('[').prevented, true);
+  assert.equal(client.detailItem, null);
+  assert.equal(document.getElementById('detailView').style.display, 'none');
+});
+
+test('Back to an artist page scrolls again once its albums are listed', async () => {
+  const { client, http, scrolls, window } = createClient();
+  const artist = { Id: 'ar1', Type: 'MusicArtist', Name: 'Nora Vale' };
+  http.reply = () => ({ Items: [{ Id: 'al1', Type: 'MusicAlbum', Name: 'Glass Avenue' }] });
+  client.openDetail(artist);
+  await flush();
+  window.scrollY = 640;
+  client.openDetail({ Id: 'al1', Type: 'MusicAlbum', Name: 'Glass Avenue' });
+  await flush();
+
+  http.reply = null;
+  http.requests.length = 0;
+  scrolls.length = 0;
+  client.goBack();
+  assert.equal(client.detailItem.Id, 'ar1');
+  assert.deepEqual(
+    plain(scrolls.at(-1)),
+    { top: 640, behavior: 'instant' },
+    'the page scrolls at once'
+  );
+  const afterOpening = scrolls.length;
+
+  const albums = http.requests.find((r) => r.params.get('AlbumArtistIds') === 'ar1');
+  albums.resolve({ Items: [{ Id: 'al1', Type: 'MusicAlbum', Name: 'Glass Avenue' }] });
+  await flush();
+
+  assert.equal(scrolls.length, afterOpening + 1, 'and again when the albums are in');
+  assert.deepEqual(plain(scrolls.at(-1)), { top: 640, behavior: 'instant' });
+
+  // Only once: later loads do not pull the page back.
+  http.reply = () => ({ Items: [] });
+  await client.showArtistAlbums(artist);
+  assert.equal(scrolls.length, afterOpening + 1);
+});
+
+test('Back to an album page scrolls again once its tracks are listed', async () => {
+  const { client, http, scrolls, window } = createClient();
+  const album = { Id: 'al1', Type: 'MusicAlbum', Name: 'Glass Avenue' };
+  http.reply = () => ({ Items: [{ Id: 't1', Type: 'Audio', Name: 'First Light' }] });
+  client.openDetail(album);
+  await flush();
+  window.scrollY = 480;
+  client.openDetail({ Id: 'ar1', Type: 'MusicArtist', Name: 'Nora Vale' });
+  await flush();
+
+  http.reply = null;
+  http.requests.length = 0;
+  scrolls.length = 0;
+  client.goBack();
+  assert.equal(client.detailItem.Id, 'al1');
+  const afterOpening = scrolls.length;
+
+  const tracks = http.requests.find((r) => r.params.get('ParentId') === 'al1');
+  tracks.resolve({ Items: [{ Id: 't1', Type: 'Audio', Name: 'First Light' }] });
+  await flush();
+
+  assert.equal(scrolls.length, afterOpening + 1, 'the page scrolls when the tracks are in');
+  assert.deepEqual(plain(scrolls.at(-1)), { top: 480, behavior: 'instant' });
+});
+
+test('the Home row scroll buttons are named by a key the translations can fill in later', () => {
+  const { client, document } = createClient();
+  const holder = document.getElementById('continueRowScroll');
+  holder.classList.add('row-scroll');
+  holder.dataset.row = 'continueRow';
+  document.getElementById('continueRow');
+
+  client.setupViewControls();
+
+  const arrows = holder.querySelectorAll('.row-arrow');
+  assert.deepEqual(
+    arrows.map((arrow) => [arrow.dataset.way, arrow.dataset.i18nTitle]),
+    [
+      ['back', 'sidebar.row.back'],
+      ['forward', 'sidebar.row.forward'],
+    ]
+  );
 });

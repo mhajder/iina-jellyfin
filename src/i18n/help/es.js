@@ -18,7 +18,7 @@
     'Al abrir un enlace de Jellyfin que contiene una clave API (como un enlace de descarga), también se añade ese servidor y se inicia sesión, salvo que <strong>Iniciar sesión desde enlaces de Jellyfin</strong> esté desactivado.',
   'help.browse.title': 'Explorar y reproducir',
   'help.browse.1':
-    'Elige una película, un episodio o una canción para reproducirlo. La búsqueda, Seguir viendo, tus bibliotecas, los favoritos y los álbumes de música están en el navegador; al reproducir un álbum se ponen en cola todas sus pistas.',
+    'Las tarjetas de Seguir viendo y A continuación se reproducen con un clic. Una película, serie o álbum abre primero su página: pulsa <strong>Reproducir</strong> allí, o haz clic en un episodio o una pista. La búsqueda, Seguir viendo, tus bibliotecas, los favoritos y los álbumes de música están en el navegador; al reproducir un álbum se ponen en cola todas sus pistas.',
   'help.browse.2':
     'Por omisión, cada vídeo se abre en una ventana nueva de IINA para que puedas seguir navegando. Desactiva <strong>Abrir el contenido en una ventana nueva de IINA</strong> para reproducir en la actual.',
   'help.browse.3':

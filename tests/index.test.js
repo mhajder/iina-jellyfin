@@ -696,7 +696,7 @@ test('the standalone window keeps the size and place the user gave it when reope
   showBrowser();
 
   assert.equal(plugin.standaloneWindow.opened, 2);
-  assert.deepEqual(plugin.standaloneWindow.frames, [[400, 600, 100, 100]]);
+  assert.deepEqual(plugin.standaloneWindow.frames, [[1120, 720, 100, 100]]);
 });
 
 test('the standalone window asks to log in when no server is stored', () => {
