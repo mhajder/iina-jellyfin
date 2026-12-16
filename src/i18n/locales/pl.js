@@ -259,6 +259,8 @@
   'sidebar.detail.disc': 'Płyta {number}',
   'sidebar.row.back': 'Przewiń wstecz',
   'sidebar.row.forward': 'Przewiń dalej',
+  'sidebar.row.showAll': 'Pokaż wszystko',
+  'sidebar.row.showLess': 'Pokaż mniej',
   'sidebar.action.openInJellyfin': 'Otwórz w Jellyfin',
   'sidebar.action.markWatched': 'Oznacz jako obejrzane',
   'sidebar.action.markUnwatched': 'Oznacz jako nieobejrzane',

@@ -572,19 +572,23 @@ test('cards give each type its title and subtitle and label the main action', ()
   );
   const [episode, movie] = wide.children;
   assert.equal(episode.classList.contains('card-landscape'), true);
-  assert.match(episode.innerHTML, /class="media-title" title="Show">Show</);
+  assert.match(
+    episode.innerHTML,
+    /class="media-title card-link[^"]*" data-action="page" title="Show"/
+  );
   assert.match(episode.innerHTML, /class="media-subtitle">S1:E2 · Pilot</);
   assert.match(episode.innerHTML, /class="media-meta">35m left</);
   assert.equal(label(episode), 'Resume: Show, S1:E2 · Pilot');
   assert.equal(label(movie), 'Play: Quiet Harbor, 1995');
   assert.equal(button(movie, '.media-action-btn', 'play'), undefined, 'the card itself plays');
-  assert.ok(button(movie, '.media-action-btn', 'details'), 'a movie has its page one click away');
+  assert.ok(button(movie, '.media-action-btn', 'page'), 'a movie has its page one click away');
+  assert.doesNotMatch(movie.innerHTML, /data-action="details"/, 'the name replaces the old tool');
 
   client.renderMediaList([], list);
   assert.match(list.innerHTML, /No items found/);
 });
 
-test('clicking a landscape card plays its direct stream', () => {
+test('clicking the art of a landscape card plays its direct stream', () => {
   const { client, document, posted } = createClient();
   const list = document.getElementById('continueWatchingList');
   list.dataset.shape = 'landscape';
@@ -597,14 +601,37 @@ test('clicking a landscape card plays its direct stream', () => {
   );
   const [first, second] = list.children;
 
-  first.click();
-  second.click();
+  button(first, '.media-action-btn', 'select').click();
+  button(second, '.media-action-btn', 'select').click();
 
-  assert.ok(!client.detailItem, 'a wide card does not open a page');
+  assert.ok(!client.detailItem, 'the art of a wide card does not open a page');
   assert.deepEqual(posted, [
     { name: 'play-media', data: { streamUrl: streamUrl('Videos', 'm1'), title: 'Quiet Harbor' } },
     { name: 'play-media', data: { streamUrl: streamUrl('Videos', 'm2'), title: 'Paper Kite' } },
   ]);
+});
+
+test("a landscape card's name opens the page: an episode's series, a movie's own", () => {
+  const { client, document, posted } = createClient();
+  const list = document.getElementById('continueWatchingList');
+  list.dataset.shape = 'landscape';
+  client.renderMediaList(
+    [
+      { Id: 'e1', Type: 'Episode', Name: 'Pilot', SeriesId: 's1', SeriesName: 'Show' },
+      { Id: 'm1', Type: 'Movie', Name: 'Quiet Harbor' },
+    ],
+    list
+  );
+  const [episode, movie] = list.children;
+
+  const nameEvent = button(episode, '.media-action-btn', 'page').click();
+  assert.equal(nameEvent.stopped, true);
+  assert.equal(client.detailItem.Id, 's1', 'the episode opens its series');
+  assert.equal(client.detailItem.Type, 'Series');
+
+  movie.click();
+  assert.equal(client.detailItem.Id, 'm1', 'the text around the name opens the page too');
+  assert.deepEqual(posted, [], 'opening a page plays nothing');
 });
 
 test('clicking a poster opens the item page, and an episode poster plays', () => {
@@ -2813,4 +2840,29 @@ test('the Home row scroll buttons are named by a key the translations can fill i
       ['forward', 'sidebar.row.forward'],
     ]
   );
+});
+
+test('a wide row in a slim sidebar shows the rest on request, and folds back', () => {
+  const { client, document } = createClient();
+  const list = document.getElementById('nextUpList');
+  const placed = [];
+  const holder = { after: (element) => placed.push(element) };
+
+  client.addRowMore(holder, list);
+  const [more] = placed;
+  assert.equal(more.className, 'row-more');
+  assert.equal(more.getAttribute('aria-controls'), 'nextUpList');
+  assert.equal(more.textContent, 'Show all');
+  assert.equal(more.dataset.i18n, 'sidebar.row.showAll', 'translated once the strings arrive');
+  assert.equal(more.getAttribute('aria-expanded'), 'false');
+  assert.equal(list.classList.contains('expanded'), false);
+
+  more.click();
+  assert.equal(list.classList.contains('expanded'), true);
+  assert.equal(more.textContent, 'Show less');
+  assert.equal(more.getAttribute('aria-expanded'), 'true');
+
+  more.click();
+  assert.equal(list.classList.contains('expanded'), false);
+  assert.equal(more.textContent, 'Show all');
 });

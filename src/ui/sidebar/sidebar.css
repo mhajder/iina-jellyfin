@@ -992,6 +992,22 @@ body:has(#serverStatus.connecting) .login-section {
   height: 28px;
 }
 
+/* Only a slim sidebar turns a wide row into a list with this button */
+.row-more {
+  display: none;
+  margin-left: auto;
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.row-more:hover {
+  color: var(--text);
+}
+
 .media-row {
   display: flex;
   gap: 16px;
@@ -1342,6 +1358,29 @@ body:has(#serverStatus.connecting) .login-section {
 
 .card-round .card-text {
   text-align: center;
+}
+
+/* A wide card's name is a link to its page (the art plays) */
+.card-link {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.card-landscape .card-text {
+  cursor: pointer;
+}
+
+.card-landscape .card-text:hover .card-link,
+.card-link:focus-visible {
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 
 .media-title {
@@ -2507,6 +2546,235 @@ body:has(#serverStatus.connecting) .login-section {
 
   .row-tools {
     opacity: 1;
+  }
+}
+
+/* IINA's player sidebar (about 360pt): rows of wide cards become short lists,
+   type and gutters match the player's own panels. */
+@media (max-width: 479px) {
+  :root {
+    --gutter: 12px;
+  }
+
+  .nav {
+    padding: 6px 8px;
+  }
+
+  .tab-button {
+    width: 34px;
+    height: 30px;
+  }
+
+  .account-avatar {
+    width: 26px;
+    height: 26px;
+  }
+
+  .main {
+    padding: 12px var(--gutter) 24px;
+  }
+
+  .view-title {
+    font-size: 19px;
+  }
+
+  .home-row {
+    margin-bottom: 20px;
+  }
+
+  .row-head {
+    margin-bottom: 6px;
+  }
+
+  .section-title {
+    font-size: 15px;
+  }
+
+  /* Continue Watching and Up Next: a list, four at a time */
+  .media-row[data-shape='landscape'] {
+    flex-direction: column;
+    gap: 2px;
+    margin: 0 -6px;
+    padding: 0;
+    overflow: visible;
+  }
+
+  .media-row[data-shape='landscape']:not(.expanded) > .card:nth-child(n + 5) {
+    display: none;
+  }
+
+  .media-row > .card-landscape {
+    display: grid;
+    grid-template-columns: 112px minmax(0, 1fr);
+    align-items: center;
+    gap: 10px;
+    width: auto;
+    padding: 6px;
+    border-radius: var(--radius);
+    transition: background 120ms ease;
+  }
+
+  .media-row > .card-landscape:hover {
+    background: rgba(255, 255, 255, 0.05);
+  }
+
+  .card-landscape .card-art {
+    border-radius: var(--radius-sm);
+  }
+
+  .card-landscape:hover .card-art,
+  .card-landscape:focus-within .card-art {
+    transform: none;
+    box-shadow: 0 0 0 1px var(--hairline-strong) inset;
+  }
+
+  .card-landscape .card-tools {
+    display: none;
+  }
+
+  .card-landscape .card-play-hint {
+    right: 50%;
+    bottom: 50%;
+    width: 28px;
+    height: 28px;
+    margin: 0 -14px -14px 0;
+    opacity: 0;
+  }
+
+  .card-landscape .card-play-hint .icon {
+    width: 12px;
+    height: 12px;
+  }
+
+  .card-landscape:hover .card-play-hint,
+  .card-landscape .card-main:focus-visible ~ .card-play-hint {
+    opacity: 0.95;
+  }
+
+  .card-landscape .card-progress {
+    left: 5px;
+    right: 5px;
+    bottom: 5px;
+    height: 3px;
+  }
+
+  .card-landscape .card-text {
+    padding: 0;
+  }
+
+  .card-landscape .media-subtitle,
+  .card-landscape .media-meta {
+    font-size: 11.5px;
+  }
+
+  .home-row:has(.media-row > .card:nth-child(5)) .row-more {
+    display: block;
+  }
+
+  .media-row > .card-poster {
+    width: 92px;
+  }
+
+  .media-grid[data-shape='poster'] {
+    grid-template-columns: repeat(auto-fill, minmax(92px, 1fr));
+  }
+
+  .card-poster .card-text {
+    padding-top: 7px;
+  }
+
+  .card-poster .media-title {
+    font-size: 12px;
+  }
+
+  .card-poster .media-subtitle {
+    font-size: 11px;
+  }
+
+  .detail-header[data-mode='backdrop'] {
+    margin-top: -50px;
+    margin-bottom: 20px;
+  }
+
+  .detail-art-backdrop {
+    height: 200px;
+  }
+
+  .detail-header[data-mode='backdrop'] .detail-body {
+    padding-top: 120px;
+  }
+
+  .detail-art-poster {
+    width: 112px;
+  }
+
+  .detail-art-square,
+  .detail-art-round {
+    width: 132px;
+  }
+
+  .detail-title {
+    font-size: 20px;
+  }
+
+  .detail-logo {
+    max-width: min(220px, 100%);
+    max-height: 56px;
+  }
+
+  .detail-byline {
+    font-size: 13px;
+  }
+
+  .detail-facts,
+  .detail-genres {
+    font-size: 12px;
+  }
+
+  .detail-facts {
+    gap: 3px 10px;
+  }
+
+  .detail-overview-wrap {
+    margin-top: 10px;
+  }
+
+  .detail-overview {
+    font-size: 13px;
+    line-height: 1.5;
+  }
+
+  .detail-actions {
+    gap: 8px;
+    margin-top: 12px;
+  }
+
+  /* The main button takes the line's spare width: an easy target */
+  .play-button {
+    flex: 1 1 auto;
+    justify-content: center;
+    height: 36px;
+  }
+
+  .detail-actions .icon-button {
+    width: 36px;
+    height: 36px;
+  }
+
+  /* The small buttons sit beside the picture, not on a line of their own */
+  .ep-thumb {
+    grid-row: span 2;
+    width: 96px;
+  }
+
+  .episode-item {
+    grid-template-columns: 96px minmax(0, 1fr);
+    row-gap: 0;
+    padding: 6px 4px;
+  }
+
+  .ep-title {
+    font-size: 13px;
   }
 }
 

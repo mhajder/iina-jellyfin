@@ -906,8 +906,8 @@ window.createSidebarMediaMethods = function createSidebarMediaMethods(debugLog, 
      * A card in a row or a grid. Its art is one big button for the card's
      * main action; the small tools (Watched, Favorite, Open in Jellyfin)
      * sit on top of it. shape is the container's: 'poster', 'landscape' or
-     * 'square'. A wide card is something to go on with, so it plays; a
-     * poster opens the item's page.
+     * 'square'. A wide card is something to go on with: its art plays and
+     * its name opens the page. A poster opens the item's page.
      */
     createMediaItemElement(item, shape = 'poster') {
       const itemEl = document.createElement('div');
@@ -945,10 +945,11 @@ window.createSidebarMediaMethods = function createSidebarMediaMethods(debugLog, 
           : this.userDataKinds(item).includes('played')
             ? `<span class="card-badge card-badge-played">${icon('check')}</span>`
             : '';
-      const detailsHtml =
-        landscape && (item.Type === 'Movie' || item.SeriesId)
-          ? `<button class="icon-button card-tool media-action-btn" data-action="details" title="${esc(t('sidebar.action.details'))}" aria-label="${esc(t('sidebar.action.details'))}">${icon('info')}</button>`
-          : '';
+      // On a wide card the art plays and the name opens the page: an
+      // episode's series, or the movie's own.
+      const titleHtml = landscape
+        ? `<button class="media-title card-link media-action-btn" data-action="page" title="${esc(title)}" aria-label="${esc(t('sidebar.action.details'))}: ${esc(title)}">${esc(title)}</button>`
+        : `<div class="media-title" title="${esc(title)}">${esc(title)}</div>`;
 
       itemEl.innerHTML = `
         <div class="card-art${imageUrl ? '' : ' no-art'}">
@@ -961,12 +962,11 @@ window.createSidebarMediaMethods = function createSidebarMediaMethods(debugLog, 
           ${progressHtml}
           <div class="card-tools">
             ${this.userDataTogglesHtml(item, this.userDataKinds(item))}
-            ${detailsHtml}
             <button class="icon-button card-tool media-action-btn" data-action="open-jellyfin" title="${esc(t('sidebar.action.openInJellyfin'))}" aria-label="${esc(t('sidebar.action.openInJellyfin'))}">${icon('external')}</button>
           </div>
         </div>
         <div class="card-text">
-          <div class="media-title" title="${esc(title)}">${esc(title)}</div>
+          ${titleHtml}
           ${subtitle ? `<div class="media-subtitle">${esc(subtitle)}</div>` : ''}
           ${left ? `<div class="media-meta">${esc(left)}</div>` : ''}
         </div>
@@ -980,13 +980,14 @@ window.createSidebarMediaMethods = function createSidebarMediaMethods(debugLog, 
           const action = button.dataset.action;
           if (action === 'select') main();
           else if (action === 'play') this.playMedia(item);
-          else if (action === 'details') this.openItemPage(item);
+          else if (action === 'page') this.openItemPage(item);
           else if (action === 'open-jellyfin') this.openInJellyfin(item);
         });
       });
 
-      // The title under the art does the same as the art.
-      itemEl.addEventListener('click', main);
+      // The text under the art: on a wide card it opens the page like the
+      // name does, elsewhere it does the same as the art.
+      itemEl.addEventListener('click', landscape ? () => this.openItemPage(item) : main);
 
       return itemEl;
     },

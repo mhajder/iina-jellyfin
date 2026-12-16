@@ -259,6 +259,8 @@
   'sidebar.detail.disc': 'CD {number}',
   'sidebar.row.back': 'Zurückblättern',
   'sidebar.row.forward': 'Weiterblättern',
+  'sidebar.row.showAll': 'Alle anzeigen',
+  'sidebar.row.showLess': 'Weniger anzeigen',
   'sidebar.action.openInJellyfin': 'In Jellyfin öffnen',
   'sidebar.action.markWatched': 'Als gesehen markieren',
   'sidebar.action.markUnwatched': 'Als ungesehen markieren',

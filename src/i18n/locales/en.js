@@ -259,6 +259,8 @@
   'sidebar.detail.disc': 'Disc {number}',
   'sidebar.row.back': 'Scroll back',
   'sidebar.row.forward': 'Scroll forward',
+  'sidebar.row.showAll': 'Show all',
+  'sidebar.row.showLess': 'Show less',
   'sidebar.action.openInJellyfin': 'Open in Jellyfin',
   'sidebar.action.markWatched': 'Mark as watched',
   'sidebar.action.markUnwatched': 'Mark as unwatched',

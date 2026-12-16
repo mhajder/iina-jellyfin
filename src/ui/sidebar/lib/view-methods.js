@@ -447,10 +447,32 @@ window.createSidebarViewMethods = function createSidebarViewMethods(debugLog, t 
           });
         });
         list.addEventListener('scroll', () => this.updateRowArrows(list), { passive: true });
+        if (list.dataset.shape === 'landscape') this.addRowMore(holder, list);
       });
       window.addEventListener('resize', () => {
         document.querySelectorAll('.media-row').forEach((list) => this.updateRowArrows(list));
       });
+    },
+
+    /**
+     * In a slim sidebar a wide row turns into a short list: this button shows
+     * the rest. The stylesheet shows it only there, and only when there is more.
+     */
+    addRowMore(holder, list) {
+      const more = document.createElement('button');
+      more.className = 'row-more';
+      more.setAttribute('aria-controls', list.id);
+      const set = (open) => {
+        const key = open ? 'sidebar.row.showLess' : 'sidebar.row.showAll';
+        list.classList.toggle('expanded', open);
+        more.setAttribute('aria-expanded', String(open));
+        // Built before the strings arrive: data-i18n translates it once they do.
+        more.dataset.i18n = key;
+        more.textContent = t(key);
+      };
+      set(false);
+      more.addEventListener('click', () => set(!list.classList.contains('expanded')));
+      holder.after(more);
     },
 
     /** Enable a row's scroll buttons by whether there is more that way. */

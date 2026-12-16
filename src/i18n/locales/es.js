@@ -260,6 +260,8 @@
   'sidebar.detail.disc': 'Disco {number}',
   'sidebar.row.back': 'Desplazar atrás',
   'sidebar.row.forward': 'Desplazar adelante',
+  'sidebar.row.showAll': 'Ver todo',
+  'sidebar.row.showLess': 'Ver menos',
   'sidebar.action.openInJellyfin': 'Abrir en Jellyfin',
   'sidebar.action.markWatched': 'Marcar como visto',
   'sidebar.action.markUnwatched': 'Marcar como no visto',
