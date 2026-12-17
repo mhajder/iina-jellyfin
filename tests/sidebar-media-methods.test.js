@@ -222,11 +222,22 @@ function createClient({ bridge = true } = {}) {
   const opened = [];
   const scrolls = [];
   const timers = [];
+  const resizeObservers = [];
   const window = {
     scrollY: 0,
     scrollTo: (options) => scrolls.push(options),
     addEventListener: () => {},
     open: (url, target) => opened.push({ url, target }),
+    ResizeObserver: class {
+      constructor(callback) {
+        this.callback = callback;
+        this.targets = [];
+        resizeObservers.push(this);
+      }
+      observe(target) {
+        this.targets.push(target);
+      }
+    },
   };
   const globals = {
     window,
@@ -272,7 +283,7 @@ function createClient({ bridge = true } = {}) {
   document.getElementById('seriesFilterSelect').value = 'all';
   document.getElementById('musicViewSelect').value = 'albums';
 
-  return { client, document, http, posted, opened, scrolls, timers, window };
+  return { client, document, http, posted, opened, scrolls, timers, window, resizeObservers };
 }
 
 // Values built inside the vm context have that context's prototypes.
@@ -2903,4 +2914,121 @@ test('an item watched before and started again shows where it was left, not a ti
 
   const row = client.createEpisodeElement(rewatch, { Id: 's1' });
   assert.match(row.innerHTML, /class="card-progress"><span style="width: 48%"/);
+});
+
+test('a Home row is marked when it holds more than a slim sidebar shows, or nothing', () => {
+  const { client, document } = createClient();
+  const list = document.getElementById('continueWatchingList');
+  list.dataset.shape = 'landscape';
+  const row = document.createElement('section');
+  list.closest = (selector) => (selector === '.home-row' ? row : null);
+  const episodes = (count) =>
+    Array.from({ length: count }, (_, i) => ({ Id: `e${i}`, Type: 'Episode', Name: `E${i}` }));
+
+  client.renderMediaList(episodes(5), list);
+  assert.equal(row.classList.contains('has-more'), true, 'Show all for the fifth');
+  assert.equal(row.classList.contains('is-empty'), false);
+
+  client.renderMediaList(episodes(4), list);
+  assert.equal(row.classList.contains('has-more'), false, 'four fit');
+
+  client.renderMediaList([], list);
+  assert.equal(row.classList.contains('is-empty'), true);
+  assert.equal(row.classList.contains('has-more'), false);
+
+  const posters = document.getElementById('recentList');
+  posters.dataset.shape = 'poster';
+  const recentRow = document.createElement('section');
+  posters.closest = () => recentRow;
+  client.renderMediaList(episodes(6), posters);
+  assert.equal(recentRow.classList.contains('has-more'), false, 'six posters fit');
+  client.renderMediaList(episodes(7), posters);
+  assert.equal(recentRow.classList.contains('has-more'), true);
+});
+
+test('Continue Watching with nothing to resume marks its row empty', async () => {
+  const { client, document, http } = createClient();
+  const list = document.getElementById('continueWatchingList');
+  const row = document.createElement('section');
+  list.closest = () => row;
+  http.reply = () => ({ Items: [] });
+
+  await client.loadContinueWatching();
+
+  assert.equal(row.classList.contains('is-empty'), true);
+});
+
+test('a watched card carries the class its tick is shown by, and follows the toggle', () => {
+  const { client } = createClient();
+  const card = client.createMediaItemElement({
+    Id: 'm1',
+    Type: 'Movie',
+    Name: 'Quiet Harbor',
+    UserData: { Played: true },
+  });
+  assert.equal(card.classList.contains('is-played'), true);
+
+  const played = { closest: () => card, setAttribute() {} };
+  client.renderUserDataToggle(played, 'played', false);
+  assert.equal(card.classList.contains('is-played'), false);
+  client.renderUserDataToggle(played, 'played', true);
+  assert.equal(card.classList.contains('is-played'), true);
+
+  // Favorite leaves the tick alone.
+  client.renderUserDataToggle({ closest: () => card, setAttribute() {} }, 'favorite', false);
+  assert.equal(card.classList.contains('is-played'), true);
+});
+
+test('the account button shows a connect in progress or a failed switch', () => {
+  const { client, document } = createClient();
+  client.currentServer = { ...client.currentServer, name: 'A' };
+  const status = document.getElementById('serverStatus');
+  const account = document.getElementById('accountBtn');
+  const detail = document.getElementById('accountDetail');
+
+  status.className = 'server-status connected';
+  status.textContent = 'Connected to A as Ann';
+  client.renderAccount();
+  assert.equal(detail.textContent, 'Ann');
+  assert.equal(account.classList.contains('error'), false);
+
+  status.className = 'server-status connecting';
+  status.textContent = 'Connecting...';
+  client.renderAccount();
+  assert.equal(detail.textContent, 'Connecting...');
+  assert.equal(account.classList.contains('connecting'), true);
+
+  status.className = 'server-status error';
+  status.textContent = 'Connection failed (still connected to A)';
+  client.renderAccount();
+  assert.equal(detail.textContent, 'Connection failed (still connected to A)');
+  assert.equal(account.classList.contains('error'), true);
+  assert.equal(account.classList.contains('connecting'), false);
+});
+
+test('a Home row filled while hidden gets its scroll buttons once it is shown', () => {
+  const { client, document, resizeObservers } = createClient();
+  const holder = document.getElementById('recentRowScroll');
+  holder.classList.add('row-scroll');
+  holder.dataset.row = 'recentList';
+  document.createElement('div').appendChild(holder);
+  const list = document.getElementById('recentList');
+
+  client.setupViewControls();
+  const back = { disabled: false };
+  const forward = { disabled: false };
+  holder.querySelector = (selector) => (selector.includes('back') ? back : forward);
+
+  // Rendered while Home was not on screen: nothing to measure.
+  Object.assign(list, { scrollWidth: 0, clientWidth: 0, scrollLeft: 0 });
+  client.updateRowArrows(list);
+  assert.equal(holder.classList.contains('scrollable'), false);
+
+  // Home is shown again: the row gets its size.
+  const observer = resizeObservers.find((o) => o.targets.includes(list));
+  assert.ok(observer, 'the row is watched for size changes');
+  Object.assign(list, { scrollWidth: 2400, clientWidth: 800 });
+  observer.callback();
+  assert.equal(holder.classList.contains('scrollable'), true);
+  assert.equal(forward.disabled, false);
 });

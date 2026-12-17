@@ -120,6 +120,7 @@ window.createSidebarViewMethods = function createSidebarViewMethods(debugLog, t 
           : 'poster';
 
       header.dataset.mode = wide ? 'backdrop' : 'art';
+      if (document.body) document.body.classList.toggle('detail-art', !wide);
       header.dataset.type = item.Type;
       const src = wide ? backdrop : primary;
       const key = `${header.dataset.mode}:${src || ''}`;
@@ -362,13 +363,20 @@ window.createSidebarViewMethods = function createSidebarViewMethods(debugLog, t 
       if (!name || !detail || !avatar) return;
       const signedIn = Boolean(this.currentServer && this.currentUser);
       const status = document.getElementById('serverStatus');
+      const statusText = status ? status.textContent.trim() : '';
+      // Signed in, the status line sits in the closed account panel: a
+      // connect in progress or failed (a server switch) shows here instead.
+      const state = ['connecting', 'error'].find(
+        (kind) => status && status.classList && status.classList.contains(kind)
+      );
       const server = signedIn ? this.currentServer.name : 'Jellyfin';
       name.textContent = server;
-      detail.textContent = signedIn
-        ? this.currentUser.Name
-        : status
-          ? status.textContent.trim()
-          : '';
+      detail.textContent = signedIn && !state ? this.currentUser.Name : statusText;
+      const button = document.getElementById('accountBtn');
+      if (button && button.classList) {
+        button.classList.toggle('connecting', state === 'connecting');
+        button.classList.toggle('error', state === 'error');
+      }
       const initial = (signedIn ? this.currentUser.Name : server) || 'J';
       avatar.textContent = initial.trim().charAt(0).toUpperCase();
     },
@@ -447,6 +455,11 @@ window.createSidebarViewMethods = function createSidebarViewMethods(debugLog, t 
           });
         });
         list.addEventListener('scroll', () => this.updateRowArrows(list), { passive: true });
+        // A row filled while hidden (another page or tab on screen) measures
+        // nothing; it is measured again once it is shown.
+        if (typeof window.ResizeObserver === 'function') {
+          new window.ResizeObserver(() => this.updateRowArrows(list)).observe(list);
+        }
         this.addRowMore(holder, list);
       });
       window.addEventListener('resize', () => {
@@ -474,6 +487,22 @@ window.createSidebarViewMethods = function createSidebarViewMethods(debugLog, t 
       set(false);
       more.addEventListener('click', () => set(!list.classList.contains('expanded')));
       holder.after(more);
+    },
+
+    /**
+     * Mark a Home row for the stylesheet: empty (an optional row hides), or
+     * holding more than a slim sidebar shows (Show all appears). A class,
+     * not :has(), which older WebKit does not know.
+     */
+    syncRowState(list) {
+      const row = list && typeof list.closest === 'function' ? list.closest('.home-row') : null;
+      if (!row) return;
+      const limit = list.dataset.shape === 'landscape' ? 4 : 6;
+      row.classList.toggle('is-empty', Boolean(list.querySelector('.empty-state')));
+      const cards = Array.from(list.children || []).filter(
+        (child) => child.classList && child.classList.contains('card')
+      ).length;
+      row.classList.toggle('has-more', cards > limit);
     },
 
     /** Enable a row's scroll buttons by whether there is more that way. */

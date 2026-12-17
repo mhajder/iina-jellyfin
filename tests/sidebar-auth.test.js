@@ -79,6 +79,7 @@ function createDom() {
     createElement(null, { classes: ['login-method-tab'], dataset: { method } })
   );
   const document = {
+    body: createElement('body'),
     getElementById: get,
     querySelectorAll: (selector) => (selector === '.login-method-tab' ? methodTabs : []),
   };
@@ -1302,4 +1303,45 @@ test("a failed connect while following the other view's switch keeps the plugin 
     dom.get('serverStatus').textContent,
     'Connection failed - server returned 502 (still connected to A)'
   );
+});
+
+test('the sign-in sheet hides while the saved server connects at startup, until opened on purpose', async () => {
+  let answer;
+  const { sidebar, dom } = createSidebar({
+    respond: () => new Promise((resolve) => (answer = resolve)),
+  });
+  const hidden = () => dom.document.body.classList.contains('auto-connecting');
+
+  sidebar.handleServersList({ servers: [serverA], activeServerId: 'srv-a' });
+  assert.equal(hidden(), true, 'no sheet flashes while the saved server answers');
+
+  // Add Server while that server is still slow to answer.
+  sidebar.showLoginForm();
+  assert.equal(hidden(), false);
+  assert.equal(dom.get('loginSection').style.display, 'block');
+
+  answer({ status: 502, data: '' });
+  await flush();
+  assert.equal(hidden(), false);
+});
+
+test('the startup connect stops hiding the sign-in sheet once it is answered', async () => {
+  const { sidebar, dom } = createSidebar({ respond: () => ({ status: 502, data: '' }) });
+
+  sidebar.handleServersList({ servers: [serverA], activeServerId: 'srv-a' });
+  await flush();
+
+  assert.equal(dom.document.body.classList.contains('auto-connecting'), false);
+});
+
+test('a server switch does not hide the sign-in sheet', () => {
+  const { sidebar, dom } = createSidebar({ respond: () => new Promise(() => {}) });
+  sidebar.servers = [serverA, serverB];
+  sidebar.initialAutoConnectDone = true;
+  sidebar.currentServer = { name: 'A', url: serverA.serverUrl, serverId: 'srv-a' };
+  sidebar.currentUser = { Name: 'Ann' };
+
+  sidebar.switchToServer('srv-b');
+
+  assert.equal(dom.document.body.classList.contains('auto-connecting'), false);
 });

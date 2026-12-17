@@ -238,6 +238,7 @@ window.createSidebarMediaMethods = function createSidebarMediaMethods(debugLog, 
       debugLog('Loading recent items for user:', this.currentUser.Name);
       const recentList = document.getElementById('recentList');
       recentList.innerHTML = state('loading', 'sidebar.list.loadingRecent');
+      this.syncHomeRow(recentList);
       const requestId = this.nextRequestId('recent');
 
       try {
@@ -270,11 +271,13 @@ window.createSidebarMediaMethods = function createSidebarMediaMethods(debugLog, 
           this.renderMediaList(response.data, recentList);
         } else {
           recentList.innerHTML = state('empty-state', 'sidebar.list.noRecent');
+          this.syncHomeRow(recentList);
         }
       } catch (error) {
         debugLog('Error loading recent items:', error);
         if (!this.isLatestRequest('recent', requestId)) return;
         recentList.innerHTML = state('error', 'sidebar.list.recentFailed');
+        this.syncHomeRow(recentList);
       }
     },
 
@@ -291,7 +294,10 @@ window.createSidebarMediaMethods = function createSidebarMediaMethods(debugLog, 
       if (silent && this.isLoadPending('continueWatching')) return;
 
       const container = document.getElementById('continueWatchingList');
-      if (!silent) container.innerHTML = state('loading', 'sidebar.loading');
+      if (!silent) {
+        container.innerHTML = state('loading', 'sidebar.loading');
+        this.syncHomeRow(container);
+      }
       const requestId = this.startLoad('continueWatching');
 
       try {
@@ -318,12 +324,14 @@ window.createSidebarMediaMethods = function createSidebarMediaMethods(debugLog, 
           this.renderMediaList(response.data.Items, container);
         } else {
           container.innerHTML = state('empty-state', 'sidebar.list.nothingToResume');
+          this.syncHomeRow(container);
         }
       } catch (error) {
         debugLog('Error loading continue watching:', error);
         // A quiet refresh keeps what is shown rather than an error.
         if (!this.isLatestRequest('continueWatching', requestId) || silent) return;
         container.innerHTML = state('error', 'sidebar.list.loadFailed');
+        this.syncHomeRow(container);
       } finally {
         this.settleLoad('continueWatching', requestId);
       }
@@ -335,7 +343,10 @@ window.createSidebarMediaMethods = function createSidebarMediaMethods(debugLog, 
       if (silent && this.isLoadPending('nextUp')) return;
 
       const container = document.getElementById('nextUpList');
-      if (!silent) container.innerHTML = state('loading', 'sidebar.loading');
+      if (!silent) {
+        container.innerHTML = state('loading', 'sidebar.loading');
+        this.syncHomeRow(container);
+      }
       const requestId = this.startLoad('nextUp');
 
       try {
@@ -361,12 +372,14 @@ window.createSidebarMediaMethods = function createSidebarMediaMethods(debugLog, 
           this.renderMediaList(response.data.Items, container);
         } else {
           container.innerHTML = state('empty-state', 'sidebar.list.noUpcoming');
+          this.syncHomeRow(container);
         }
       } catch (error) {
         debugLog('Error loading next up:', error);
         // A quiet refresh keeps what is shown rather than an error.
         if (!this.isLatestRequest('nextUp', requestId) || silent) return;
         container.innerHTML = state('error', 'sidebar.list.loadFailed');
+        this.syncHomeRow(container);
       } finally {
         this.settleLoad('nextUp', requestId);
       }
@@ -598,6 +611,7 @@ window.createSidebarMediaMethods = function createSidebarMediaMethods(debugLog, 
       debugLog('renderMediaList called with ' + (items?.length || 0) + ' items');
       if (!items || items.length === 0) {
         if (!append) container.innerHTML = state('empty-state', 'sidebar.list.noItems');
+        this.syncHomeRow(container);
         return;
       }
 
@@ -607,7 +621,13 @@ window.createSidebarMediaMethods = function createSidebarMediaMethods(debugLog, 
         container.appendChild(this.createMediaItemElement(item, shape));
       });
       debugLog('Finished rendering ' + items.length + ' media items');
+      this.syncHomeRow(container);
       if (typeof this.updateRowArrows === 'function') this.updateRowArrows(container);
+    },
+
+    /** Home rows show their state by classes (view-methods' syncRowState). */
+    syncHomeRow(container) {
+      if (typeof this.syncRowState === 'function') this.syncRowState(container);
     },
 
     renderSearchResults(hints, container) {
@@ -834,6 +854,10 @@ window.createSidebarMediaMethods = function createSidebarMediaMethods(debugLog, 
 
     renderUserDataToggle(button, kind, on) {
       button.setAttribute('aria-pressed', String(on));
+      // The card's ✓ badge follows (a class, not :has(), for older WebKit).
+      const card =
+        kind === 'played' && typeof button.closest === 'function' ? button.closest('.card') : null;
+      if (card) card.classList.toggle('is-played', on);
       button.title = this.userDataTitle(kind, on);
       button.setAttribute('aria-label', button.title);
     },
@@ -912,6 +936,7 @@ window.createSidebarMediaMethods = function createSidebarMediaMethods(debugLog, 
     createMediaItemElement(item, shape = 'poster') {
       const itemEl = document.createElement('div');
       itemEl.className = `media-item card card-${shape}`;
+      if (this.userDataValue(item, 'played')) itemEl.classList.add('is-played');
       itemEl.dataset.itemId = item.Id;
       itemEl.dataset.itemType = item.Type;
 

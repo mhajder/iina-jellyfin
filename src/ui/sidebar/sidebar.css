@@ -124,7 +124,7 @@ button {
 }
 
 /* Only behind a poster or cover; a backdrop already fills the page top */
-body.detail-open:has(#detailHeader[data-mode='art']) .ambient.visible {
+body.detail-open.detail-art .ambient.visible {
   opacity: 0.4;
 }
 
@@ -284,6 +284,25 @@ body:not(.signed-in) .tab-nav {
 .account-detail {
   font-size: 12px;
   color: var(--text-2);
+}
+
+/* A connect in progress or failed shows on the button itself: the status
+   line is inside the closed account panel */
+.account-button.connecting .account-detail {
+  color: var(--warning);
+}
+
+.account-button.error .account-detail {
+  color: var(--danger);
+}
+
+/* The narrow header shows only the avatar */
+.account-button.connecting .account-avatar {
+  box-shadow: 0 0 0 2px var(--warning);
+}
+
+.account-button.error .account-avatar {
+  box-shadow: 0 0 0 2px var(--danger);
 }
 
 /* ---------- Buttons and fields ---------- */
@@ -721,8 +740,9 @@ body.signed-in .server-section .server-head {
   animation: fade-in 200ms ease 150ms both;
 }
 
-/* While a saved server is still connecting, do not flash the sign-in sheet */
-body:has(#serverStatus.connecting) .login-section {
+/* While the saved server connects at startup, do not flash the sign-in
+   sheet; opening it on purpose (Add Server) shows it at once */
+body.auto-connecting .login-section {
   visibility: hidden;
 }
 
@@ -850,7 +870,7 @@ body:has(#serverStatus.connecting) .login-section {
 }
 
 /* Library pages: title on the left, sort and filter on the right */
-.tab-content.active:has(> .view-head) {
+.tab-content.active.with-head {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
@@ -965,7 +985,7 @@ body:has(#serverStatus.connecting) .login-section {
   margin-bottom: 28px;
 }
 
-.optional-row:has(.empty-state) {
+.optional-row.is-empty {
   display: none;
 }
 
@@ -1268,7 +1288,7 @@ body:has(#serverStatus.connecting) .login-section {
   height: 13px;
 }
 
-.card:has(.media-toggle-btn[data-toggle='played'][aria-pressed='true']) .card-badge-played {
+.card.is-played .card-badge-played {
   display: grid;
 }
 
@@ -1588,7 +1608,11 @@ body:has(#serverStatus.connecting) .login-section {
 }
 
 .list-row:hover .row-tools,
-.list-row:focus-within .row-tools,
+.list-row:focus-within .row-tools {
+  opacity: 1;
+}
+
+/* Kept apart: a WebKit without :has() drops the whole rule it is in */
 .row-tools:has([aria-pressed='true']) {
   opacity: 1;
 }
@@ -2122,7 +2146,11 @@ body:has(#serverStatus.connecting) .login-section {
 }
 
 .episode-item:hover .ep-toggles,
-.episode-item:focus-within .ep-toggles,
+.episode-item:focus-within .ep-toggles {
+  opacity: 1;
+}
+
+/* Kept apart: a WebKit without :has() drops the whole rule it is in */
 .ep-toggles:has([aria-pressed='true']) {
   opacity: 1;
 }
@@ -2234,7 +2262,11 @@ body:has(#serverStatus.connecting) .login-section {
 }
 
 .track-item:hover .track-tools,
-.track-item:focus-within .track-tools,
+.track-item:focus-within .track-tools {
+  opacity: 1;
+}
+
+/* Kept apart: a WebKit without :has() drops the whole rule it is in */
 .track-tools:has([aria-pressed='true']) {
   opacity: 1;
 }
@@ -2358,7 +2390,7 @@ body:has(#serverStatus.connecting) .login-section {
     padding: 18px;
   }
 
-  .tab-content.active:has(> .view-head) {
+  .tab-content.active.with-head {
     display: block;
   }
 
@@ -2370,7 +2402,7 @@ body:has(#serverStatus.connecting) .login-section {
     font-size: 22px;
   }
 
-  .view-head:has(.view-switch) {
+  .view-head.with-switch {
     flex-wrap: wrap;
     row-gap: 10px;
   }
@@ -2686,8 +2718,7 @@ body:has(#serverStatus.connecting) .login-section {
     width: auto;
   }
 
-  .home-row:has(.media-row[data-shape='landscape'] > .card:nth-child(5)) .row-more,
-  .home-row:has(.media-row[data-shape='poster'] > .card:nth-child(7)) .row-more {
+  .home-row.has-more .row-more {
     display: block;
   }
 

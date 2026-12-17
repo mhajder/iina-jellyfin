@@ -245,11 +245,12 @@ class JellyfinSidebar {
     this.setupMessageHandlers();
     this.setupRefreshOnFocus();
 
+    // Show login form initially (will be hidden if auto-login succeeds).
+    // First: opening it ends the hiding a startup connect puts on it.
+    this.showLoginForm();
+
     // Request session data from main plugin
     this.requestSessionData();
-
-    // Show login form initially (will be hidden if auto-login succeeds)
-    this.showLoginForm();
   }
 
   setupEventListeners() {

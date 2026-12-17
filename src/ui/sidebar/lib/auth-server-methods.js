@@ -295,6 +295,9 @@ window.createSidebarAuthServerMethods = function createSidebarAuthServerMethods(
         return true;
       };
       this.connectingServerId = serverData.id || serverData.serverId || null;
+      // The saved server connecting at startup: the sign-in sheet stays
+      // hidden meanwhile, unless it is opened on purpose (showLoginForm).
+      if (!this.initialAutoConnectDone) this.setAutoConnecting(true);
       // Any connection attempt replaces the initial auto-connect.
       this.initialAutoConnectDone = true;
 
@@ -386,7 +389,14 @@ window.createSidebarAuthServerMethods = function createSidebarAuthServerMethods(
       } finally {
         if (requestId === this.connectRequestCounter) {
           this.connectingServerId = null;
+          this.setAutoConnecting(false);
         }
+      }
+    },
+
+    setAutoConnecting(on) {
+      if (typeof document !== 'undefined' && document.body && document.body.classList) {
+        document.body.classList.toggle('auto-connecting', on);
       }
     },
 
@@ -608,6 +618,7 @@ window.createSidebarAuthServerMethods = function createSidebarAuthServerMethods(
 
     showLoginForm() {
       if (typeof this.closeAccountPanel === 'function') this.closeAccountPanel();
+      this.setAutoConnecting(false);
       document.getElementById('loginSection').style.display = 'block';
       this.switchLoginMethod('password');
       this.scrollToTop();
