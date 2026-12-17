@@ -723,6 +723,18 @@ test('the home tab loads continue watching, next up and recent items', async () 
   assert.deepEqual(plain(scrolls), [{ top: 0, behavior: 'instant' }]);
 });
 
+test('recent items do not ask for series, so a new series is listed once', async () => {
+  const { client, http } = createClient();
+  http.reply = byPath({ '/Items/Latest': [] });
+
+  await client.loadRecentItems();
+
+  assert.equal(
+    http.requests.find((r) => r.path === '/Items/Latest').params.get('includeItemTypes'),
+    'Movie,Episode'
+  );
+});
+
 test('home rows show an empty state or an error when there is nothing to list', async () => {
   const { client, document, http } = createClient();
   http.reply = byPath({

@@ -241,7 +241,9 @@ window.createSidebarMediaMethods = function createSidebarMediaMethods(debugLog, 
             'BasicSyncInfo,CanDelete,PrimaryImageAspectRatio,ProductionYear,Status,EndDate,RunTimeTicks,ImageTags,BackdropImageTags,SeriesId',
           imageTypeLimit: 1,
           enableImageTypes: 'Primary,Backdrop,Thumb',
-          includeItemTypes: 'Movie,Series,Episode',
+          // No Series: Jellyfin already groups new episodes under their series,
+          // and a new series would then be listed a second time on its own.
+          includeItemTypes: 'Movie,Episode',
         });
 
         const fullUrl = `${this.currentServer.url}/Items/Latest?${params.toString()}`;
