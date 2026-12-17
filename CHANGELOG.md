@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.11.0](https://github.com/mhajder/iina-jellyfin/compare/v0.10.1...v0.11.0) (2026-12-17)
+
+
+### 🚀 Features
+
+* add an option to open the browser when IINA starts ([#169](https://github.com/mhajder/iina-jellyfin/issues/169)) ([5f2f2d0](https://github.com/mhajder/iina-jellyfin/commit/5f2f2d04ba1327d3a7083830ba7f6d63459e9cb8))
+
+
+### 🐛 Bug Fixes
+
+* keep every address of a server signed in ([#168](https://github.com/mhajder/iina-jellyfin/issues/168)) ([8d98fe5](https://github.com/mhajder/iina-jellyfin/commit/8d98fe5837dfe405ca677cb4b006366552c933a3))
+* **sidebar:** list a new series once in Recently Added ([#172](https://github.com/mhajder/iina-jellyfin/issues/172)) ([1f2e19e](https://github.com/mhajder/iina-jellyfin/commit/1f2e19ec8282cc415a833de49633acae0ff4eae4))
+
 ## [0.10.1](https://github.com/mhajder/iina-jellyfin/compare/v0.10.0...v0.10.1) (2026-12-08)
 
 

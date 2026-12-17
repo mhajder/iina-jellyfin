@@ -1,7 +1,7 @@
 {
   "name": "Jellyfin",
   "identifier": "com.mhajder.iina-jellyfin",
-  "version": "0.10.1",
+  "version": "0.11.0",
   "description": "Jellyfin plugin for IINA, enabling seamless media playback and subtitle management.",
   "author": {
     "name": "Mateusz Hajder",
@@ -88,5 +88,5 @@
     }
   },
   "ghRepo": "mhajder/iina-jellyfin",
-  "ghVersion": 21
+  "ghVersion": 22
 }
