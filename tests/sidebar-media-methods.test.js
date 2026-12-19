@@ -3217,3 +3217,280 @@ test('a Home row filled while hidden gets its scroll buttons once it is shown', 
   assert.equal(holder.classList.contains('scrollable'), true);
   assert.equal(forward.disabled, false);
 });
+
+// The page's own controls: the account panel, Esc, bylines and the overview.
+
+function createViewClient() {
+  const env = createClient();
+  const { document, client } = env;
+  document.body = new FakeElement('body');
+  env.documentListeners = {};
+  document.addEventListener = (type, listener) => {
+    (env.documentListeners[type] ||= []).push(listener);
+  };
+  env.loginClosed = 0;
+  env.quickConnectCancelled = 0;
+  client.cancelQuickConnect = () => (env.quickConnectCancelled += 1);
+  client.hideLoginForm = () => {
+    env.loginClosed += 1;
+    document.getElementById('loginSection').style.display = 'none';
+  };
+  env.key = (key, { tagName = 'BODY', metaKey = false } = {}) => {
+    const event = {
+      key,
+      metaKey,
+      altKey: false,
+      ctrlKey: false,
+      target: { tagName },
+      prevented: false,
+      preventDefault() {
+        this.prevented = true;
+      },
+    };
+    client.handleKeydown(event);
+    return event;
+  };
+  return env;
+}
+
+test('the account accountButton opens and closes the account panel while signed in', () => {
+  const env = createViewClient();
+  const { client, document } = env;
+  document.body.classList.add('signed-in');
+  client.setupViewControls();
+  const section = document.getElementById('serverSection');
+  const accountButton = document.getElementById('accountBtn');
+
+  const click = accountButton.click();
+  assert.equal(click.stopped, true, 'the click does not reach the page, which would close it');
+  assert.equal(section.classList.contains('open'), true);
+  assert.equal(accountButton.getAttribute('aria-expanded'), 'true');
+
+  accountButton.click();
+  assert.equal(section.classList.contains('open'), false);
+  assert.equal(accountButton.getAttribute('aria-expanded'), 'false');
+});
+
+test('a click elsewhere on the page closes the account panel', () => {
+  const env = createViewClient();
+  const { client, document } = env;
+  document.body.classList.add('signed-in');
+  client.setupViewControls();
+  const section = document.getElementById('serverSection');
+  const pageClick = (target) => env.documentListeners.click.forEach((fn) => fn({ target }));
+
+  pageClick({});
+  assert.equal(section.classList.contains('open'), false, 'a closed panel stays closed');
+
+  client.toggleAccountPanel();
+  section.contains = (target) => target === section;
+  pageClick(section);
+  assert.equal(section.classList.contains('open'), true, 'a click inside keeps it open');
+
+  pageClick({});
+  assert.equal(section.classList.contains('open'), false);
+  assert.equal(document.getElementById('accountBtn').getAttribute('aria-expanded'), 'false');
+});
+
+test('signed out, the account button scrolls to the server list instead of a panel', () => {
+  const { client, document } = createViewClient();
+  const section = document.getElementById('serverSection');
+  const scrolled = [];
+  section.scrollIntoView = (options) => scrolled.push(plain(options));
+
+  client.toggleAccountPanel();
+
+  assert.deepEqual(scrolled, [{ block: 'start' }]);
+  assert.equal(section.classList.contains('open'), false);
+});
+
+test('Esc closes the account panel first, then the sign-in, then the page', () => {
+  const env = createViewClient();
+  const { client, document } = env;
+  document.body.classList.add('signed-in');
+  client.openDetail({ Id: 'm1', Type: 'Movie', Name: 'Quiet Harbor' });
+  document.getElementById('loginSection').style.display = 'block';
+  client.toggleAccountPanel();
+
+  assert.equal(env.key('Escape').prevented, true);
+  assert.equal(document.getElementById('serverSection').classList.contains('open'), false);
+  assert.equal(env.loginClosed, 0, 'one thing at a time');
+
+  assert.equal(env.key('Escape').prevented, true);
+  assert.equal(env.quickConnectCancelled, 1, 'a Quick Connect code stops being polled');
+  assert.equal(env.loginClosed, 1);
+  assert.equal(client.detailItem.Id, 'm1', 'the page behind stays open');
+
+  assert.equal(env.key('Escape').prevented, true);
+  assert.equal(client.detailItem, null);
+
+  assert.equal(env.key('Escape').prevented, false, 'nothing left to close');
+});
+
+test('Esc in a text field leaves the page open', () => {
+  const env = createViewClient();
+  const { client } = env;
+  client.openDetail({ Id: 'm1', Type: 'Movie', Name: 'Quiet Harbor' });
+
+  assert.equal(env.key('Escape', { tagName: 'INPUT' }).prevented, false);
+  assert.equal(client.detailItem.Id, 'm1');
+});
+
+test('shortcuts with other modifiers, or without Cmd, do nothing', () => {
+  const env = createViewClient();
+  const { client } = env;
+  client.openDetail({ Id: 'm1', Type: 'Movie', Name: 'Quiet Harbor' });
+
+  assert.equal(env.key('[').prevented, false, 'without Cmd');
+  assert.equal(env.key('[', { metaKey: true, tagName: 'INPUT' }).prevented, false, 'typing');
+  assert.equal(client.detailItem.Id, 'm1');
+
+  client.currentUser = null;
+  assert.equal(env.key('f', { metaKey: true }).prevented, false, 'no search when signed out');
+});
+
+test('Back from a page returns the keyboard to the card it was opened from', () => {
+  const { client, document } = createViewClient();
+  const focused = [];
+  document.activeElement = { isConnected: true, focus: (options) => focused.push(plain(options)) };
+  client.openDetail({ Id: 'm1', Type: 'Movie', Name: 'Quiet Harbor' });
+
+  client.goBack();
+
+  assert.deepEqual(focused, [{ preventScroll: true }]);
+  assert.equal(document.getElementById('mainContent').style.display, 'block');
+});
+
+test('a card no longer on the page does not take the focus back', () => {
+  const { client, document } = createViewClient();
+  let focused = 0;
+  document.activeElement = { isConnected: false, focus: () => (focused += 1) };
+  client.openDetail({ Id: 'm1', Type: 'Movie', Name: 'Quiet Harbor' });
+
+  client.goBack();
+
+  assert.equal(focused, 0);
+});
+
+test("an album page names its artists, and the name opens the artist's page", () => {
+  const { client, document } = createViewClient();
+  client.renderDetailInfo({
+    Id: 'al1',
+    Type: 'MusicAlbum',
+    Name: 'Glass Avenue',
+    AlbumArtists: [
+      { Id: 'ar1', Name: 'Nora Vale' },
+      { Id: 'ar2', Name: 'Ivo <Lind>' },
+    ],
+  });
+  const info = document.getElementById('detailInfo');
+  assert.match(
+    info.innerHTML,
+    /<button class="detail-link" data-artist-id="ar1">Nora Vale, Ivo &lt;Lind&gt;<\/button>/
+  );
+
+  const opened = [];
+  client.openDetail = (item) => opened.push(item);
+  info.querySelector('.detail-link').click();
+
+  assert.deepEqual(
+    opened.map(({ Id, Type }) => [Id, Type]),
+    [['ar1', 'MusicArtist']]
+  );
+});
+
+test('an album artist without an id is shown as plain text', () => {
+  const { client, document } = createViewClient();
+  client.renderDetailInfo({
+    Id: 'al1',
+    Type: 'MusicAlbum',
+    Name: 'Glass Avenue',
+    AlbumArtist: 'Nora & Friends',
+  });
+  const info = document.getElementById('detailInfo');
+
+  assert.match(info.innerHTML, /<div class="detail-byline">Nora &amp; Friends<\/div>/);
+  assert.equal(info.querySelector('.detail-link'), null);
+});
+
+test('an episode page names its series and episode', () => {
+  const { client, document } = createViewClient();
+  const episode = {
+    Id: 'e1',
+    Type: 'Episode',
+    Name: 'Pilot',
+    SeriesName: 'Harbor Lights',
+    ParentIndexNumber: 1,
+    IndexNumber: 2,
+  };
+  client.renderDetailInfo(episode);
+  const byline = `Harbor Lights · ${client.episodeCode(episode)}`;
+  assert.ok(document.getElementById('detailInfo').innerHTML.includes(byline));
+
+  client.renderDetailInfo({ ...episode, ParentIndexNumber: null });
+  assert.match(
+    document.getElementById('detailInfo').innerHTML,
+    /<div class="detail-byline">Harbor Lights<\/div>/,
+    'an unnumbered episode shows the series alone'
+  );
+});
+
+test('a long overview folds behind More, and Less folds it again', () => {
+  const env = createViewClient();
+  const { client, document } = env;
+  client.renderDetailInfo({ Id: 'm1', Type: 'Movie', Name: 'Quiet Harbor', Overview: 'Long.' });
+  const info = document.getElementById('detailInfo');
+  const overview = info.querySelector('.detail-overview');
+  const toggle = info.querySelector('.overview-toggle');
+  const observer = env.resizeObservers.at(-1);
+  assert.deepEqual(observer.targets, [overview], 'measured again when its width changes');
+
+  Object.assign(overview, { scrollHeight: 60, clientHeight: 60 });
+  observer.callback();
+  assert.equal(toggle.hidden, true, 'a short overview gets no More');
+
+  overview.scrollHeight = 200;
+  observer.callback();
+  assert.equal(toggle.hidden, false);
+
+  toggle.click();
+  assert.equal(overview.classList.contains('expanded'), true);
+  assert.equal(toggle.getAttribute('aria-expanded'), 'true');
+  assert.equal(toggle.textContent, sidebarT('sidebar.detail.less'));
+  overview.scrollHeight = 60;
+  observer.callback();
+  assert.equal(toggle.hidden, false, 'an open overview keeps its Less');
+
+  overview.scrollHeight = 200;
+  toggle.click();
+  assert.equal(overview.classList.contains('expanded'), false);
+  assert.equal(toggle.getAttribute('aria-expanded'), 'false');
+  assert.equal(toggle.textContent, sidebarT('sidebar.detail.more'));
+  assert.equal(toggle.hidden, false);
+});
+
+test('a Home row scroll button moves the row most of its width that way', () => {
+  const { client, document } = createViewClient();
+  const holder = document.getElementById('continueRowScroll');
+  holder.classList.add('row-scroll');
+  holder.dataset.row = 'continueRow';
+  holder.parentNode = new FakeElement('div');
+  holder.parentNode.appendChild(holder);
+  const list = document.getElementById('continueRow');
+  const scrolled = [];
+  list.scrollBy = (options) => scrolled.push(plain(options));
+  list.clientWidth = 1000;
+
+  client.setupViewControls();
+  const [back, forward] = holder.querySelectorAll('.row-arrow');
+  forward.click();
+  back.click();
+  list.clientWidth = 100;
+  forward.click();
+
+  assert.deepEqual(scrolled, [
+    { left: 850, behavior: 'smooth' },
+    { left: -850, behavior: 'smooth' },
+    { left: 200, behavior: 'smooth' },
+  ]);
+});

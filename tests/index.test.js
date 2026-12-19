@@ -96,10 +96,19 @@ function loadPlugin({
     clearTimeout(id) {
       pendingTimers.delete(id);
     },
-    setInterval() {
-      return nextTimerId++;
+    // Intervals run only when a test asks: runIntervals() is one tick of each.
+    setInterval(callback) {
+      const id = nextTimerId++;
+      intervals.set(id, callback);
+      return id;
     },
-    clearInterval() {},
+    clearInterval(id) {
+      intervals.delete(id);
+    },
+  };
+  const intervals = new Map();
+  const runIntervals = () => {
+    for (const callback of [...intervals.values()]) callback();
   };
   const runTimers = () => {
     for (const [id, callback] of [...pendingTimers]) {
@@ -249,6 +258,7 @@ function loadPlugin({
   return {
     clock,
     runTimers,
+    runIntervals,
     store,
     gets,
     posts,
@@ -2036,6 +2046,38 @@ test('switching versions keeps the playlist around the item, with its titles', a
   );
 });
 
+// MOVIE as the pilot of a series whose second episode is OTHER, for autoplay.
+function pilotWithNextEpisode(url) {
+  const episode = (id, number, name) => ({
+    Id: id,
+    Name: name,
+    IndexNumber: number,
+    MediaSources: [{ Id: id }],
+  });
+  if (url.includes('/Shows/series-1/Episodes')) {
+    return {
+      statusCode: 200,
+      data: { Items: [episode(MOVIE, 1, 'Pilot'), episode(OTHER, 2, 'Second')] },
+    };
+  }
+  if (url.includes(`/Items/${MOVIE}?`)) {
+    return {
+      statusCode: 200,
+      data: {
+        Name: 'Pilot',
+        Type: 'Episode',
+        SeriesId: 'series-1',
+        SeasonId: 'season-1',
+        SeriesName: 'Show',
+        ParentIndexNumber: 1,
+        IndexNumber: 1,
+        UserData: {},
+      },
+    };
+  }
+  return null;
+}
+
 async function switchWithPlaylist() {
   const plugin = loadPlugin({
     prefs: { sync_playback_progress: true, set_video_title: true, show_notifications: false },
@@ -2469,6 +2511,89 @@ test('without the chapters setting the chapter list is left alone', async () => 
     assert.deepEqual(plugin.mpvProps.get('chapter-list'), [{ title: 'Opening', time: 0 }]);
     assert.equal(plugin.gets.filter((url) => url.includes('/MediaSegments/')).length, 0);
   }
+});
+
+// The credits button starts what plays next when there is something: its
+// label says what.
+
+const creditsSegment = (url) =>
+  url.includes('/MediaSegments/')
+    ? {
+        statusCode: 200,
+        data: { Items: [{ Id: 'c1', Type: 'Outro', StartTicks: 3500e7, EndTicks: 3600e7 }] },
+      }
+    : null;
+
+async function creditsButtonLabel({ props = {}, prefs = {}, respond = defaultRespond } = {}) {
+  const plugin = loadPlugin({
+    prefs: { skip_intro_credits_enabled: true, skip_segments_enabled: true, ...prefs },
+    respond: (url) => creditsSegment(url) || respond(url),
+  });
+  await playTracked(plugin);
+  for (const [name, value] of Object.entries(props)) plugin.mpvProps.set(name, value);
+  plugin.core.status.position = 3550;
+  plugin.runIntervals();
+  const shown = plugin.overlay.posted.filter(({ name }) => name === 'show');
+  return { label: shown.at(-1)?.data.label, plugin };
+}
+
+test('the credits button skips the credits when nothing plays after the file', async () => {
+  assert.equal((await creditsButtonLabel()).label, 'Skip Credits');
+});
+
+test('the credits button plays the next playlist entry when there is one', async () => {
+  const { label } = await creditsButtonLabel({
+    props: { 'playlist-count': 3, 'playlist-pos': 1 },
+  });
+  assert.equal(label, 'Play Next');
+});
+
+test('a looping playlist plays its first entry after the last', async () => {
+  const last = { 'playlist-count': 2, 'playlist-pos': 1 };
+  assert.equal(
+    (await creditsButtonLabel({ props: { ...last, 'loop-playlist': 'inf' } })).label,
+    'Play Next'
+  );
+  assert.equal(
+    (await creditsButtonLabel({ props: { ...last, 'loop-playlist': 'no' } })).label,
+    'Skip Credits'
+  );
+  assert.equal(
+    (
+      await creditsButtonLabel({
+        props: { 'playlist-count': 1, 'playlist-pos': 0, 'loop-playlist': 'inf' },
+      })
+    ).label,
+    'Skip Credits',
+    'a single looping file has nothing next'
+  );
+});
+
+test('a looping file, or keep-open always, has nothing next to play', async () => {
+  const more = { 'playlist-count': 3, 'playlist-pos': 0 };
+  assert.equal(
+    (await creditsButtonLabel({ props: { ...more, 'loop-file': 'inf' } })).label,
+    'Skip Credits'
+  );
+  assert.equal(
+    (await creditsButtonLabel({ props: { ...more, 'loop-file': 'no' } })).label,
+    'Play Next'
+  );
+  assert.equal(
+    (await creditsButtonLabel({ props: { ...more, 'keep-open': 'always' } })).label,
+    'Skip Credits'
+  );
+});
+
+test('the credits button names the next episode autoplay queued', async () => {
+  const { label, plugin } = await creditsButtonLabel({
+    prefs: { autoplay_next_episode: true },
+    respond: (url) => pilotWithNextEpisode(url) || defaultRespond(url),
+  });
+  assert.ok(
+    plugin.commands.some(([name, , flag]) => name === 'loadfile' && flag === 'insert-next')
+  );
+  assert.equal(label, 'Next Episode');
 });
 
 test('a file that is not a Jellyfin item is loaded without asking for segments', async () => {
