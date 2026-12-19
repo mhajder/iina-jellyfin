@@ -1,5 +1,33 @@
 # Changelog
 
+## [0.11.0](https://github.com/mhajder/iina-jellyfin/compare/v0.10.1...v0.11.0) (2026-12-19)
+
+
+### 🚀 Features
+
+* add an option to open the browser when IINA starts ([#169](https://github.com/mhajder/iina-jellyfin/issues/169)) ([5f2f2d0](https://github.com/mhajder/iina-jellyfin/commit/5f2f2d04ba1327d3a7083830ba7f6d63459e9cb8))
+* **sidebar:** artwork-first layout for the Jellyfin Browser ([#171](https://github.com/mhajder/iina-jellyfin/issues/171)) ([8081c1a](https://github.com/mhajder/iina-jellyfin/commit/8081c1a87b6768245f5a4a5c53d587cab7a6a1b6))
+
+
+### 🐛 Bug Fixes
+
+* keep every address of a server signed in ([#168](https://github.com/mhajder/iina-jellyfin/issues/168)) ([8d98fe5](https://github.com/mhajder/iina-jellyfin/commit/8d98fe5837dfe405ca677cb4b006366552c933a3))
+* keep the playlist when switching to another version ([b0148b6](https://github.com/mhajder/iina-jellyfin/commit/b0148b61380cc7d9066594a70b39cb2bc4055e4e))
+* keep the server's stream index out of the subtitle file path ([4631fe7](https://github.com/mhajder/iina-jellyfin/commit/4631fe7f74c2bd02e182d03791c37113b5a4aea2))
+* match a MediaSourceId written with dashes or in upper case ([bb3756d](https://github.com/mhajder/iina-jellyfin/commit/bb3756d8636235d4fe5263e13ca6e314e0859a25))
+* open only web pages from the browser's external links ([a576bcb](https://github.com/mhajder/iina-jellyfin/commit/a576bcb911c64c7192f1d0ddb05a3afa31548666))
+* **sidebar:** count a server as reached only when it answers with JSON ([0e72437](https://github.com/mhajder/iina-jellyfin/commit/0e7243730664454497bf562ccdf59dc8d54d6c5d))
+* **sidebar:** keep a sign-in under way open when a connect finishes ([c0b4ae0](https://github.com/mhajder/iina-jellyfin/commit/c0b4ae0bb20be0d2ec36a892698692da5424417b))
+* **sidebar:** keep the sign-in sheet, Load more pages and songs in place ([ba172d1](https://github.com/mhajder/iina-jellyfin/commit/ba172d101b8a523ddba4ccd1e03bbd067a7f4264))
+* **sidebar:** list a new series once in Recently Added ([#172](https://github.com/mhajder/iina-jellyfin/issues/172)) ([1f2e19e](https://github.com/mhajder/iina-jellyfin/commit/1f2e19ec8282cc415a833de49633acae0ff4eae4))
+* version switch edge cases with autoplay, slow loads and web links ([27ea114](https://github.com/mhajder/iina-jellyfin/commit/27ea114c13b38afe224c91c73c56634b038aee06))
+* wait for the stop report however the item and server are written ([ea750f6](https://github.com/mhajder/iina-jellyfin/commit/ea750f60ea35488d4ebe062a3048b255d7111731))
+
+
+### 🧪 Tests
+
+* cover the browser page controls and the credits button's next item ([57662a9](https://github.com/mhajder/iina-jellyfin/commit/57662a9ad6d195cce3ce9b47e6062245a76fd28d))
+
 ## [0.10.1](https://github.com/mhajder/iina-jellyfin/compare/v0.10.0...v0.10.1) (2026-12-08)
 
 
