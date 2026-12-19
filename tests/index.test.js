@@ -1305,6 +1305,41 @@ test('replaying a playlist link does not queue its items a second time', async (
   assert.equal(plugin.commands.filter(([name]) => name === 'loadfile').length, 0);
 });
 
+test('replaying a playlist link whose next item was switched to another version queues nothing', async () => {
+  const plugin = loadPlugin({
+    prefs: withServers([signedInServer()]),
+    respond: (url) => {
+      if (url.includes(`/Items/${MOVIE}?`)) {
+        return { statusCode: 200, data: { Id: MOVIE, Type: 'Playlist', Name: 'Mix' } };
+      }
+      if (url.includes(`/Playlists/${MOVIE}/Items?`)) {
+        return {
+          statusCode: 200,
+          data: {
+            Items: [
+              { Id: OTHER, Type: 'Movie', Name: 'First' },
+              { Id: TRACK_2, Type: 'Audio', Name: 'Second' },
+            ],
+            TotalRecordCount: 2,
+          },
+        };
+      }
+      return defaultRespond(url);
+    },
+  });
+  plugin.mpvProps.set('playlist-pos', 0);
+  plugin.mpvProps.set(
+    'playlist/1/filename',
+    `${accountStream('Audio', TRACK_2)}&MediaSourceId=${TRACK_2}`
+  );
+
+  await loadWebLink(plugin, webLink(MOVIE));
+  plugin.emit('iina.file-loaded', webLink(MOVIE));
+  await flush();
+
+  assert.equal(plugin.commands.filter(([name]) => name === 'loadfile').length, 0);
+});
+
 test("a loaded web link IINA reports in a form it cannot read is found by mpv's path", async () => {
   const plugin = loadPlugin({
     prefs: { sync_playback_progress: true, ...withServers([signedInServer()]) },
@@ -2122,6 +2157,112 @@ test('a switched version that fails to load puts the playlist back around it', a
   // Played again later, the item does not bring the old playlist back.
   await playTracked(plugin, switchedUrl);
   assert.equal(loadfiles(plugin).length, 2);
+});
+
+test('a switched version slower than a minute to load still gets its playlist back', async () => {
+  const plugin = await switchWithPlaylist();
+  const switchedUrl = videoUrl(MOVIE, '&MediaSourceId=v2');
+  plugin.mpvProps.set('stream-open-filename', switchedUrl);
+  await plugin.hooks.on_load(() => {});
+
+  plugin.clock.now += 90000;
+  await playTracked(plugin, switchedUrl);
+
+  assert.deepEqual(loadfiles(plugin), [
+    ['loadfile', audioUrl(TRACK_2), 'insert-at', '0'],
+    ['loadfile', audioUrl(TRACK_3), 'append'],
+  ]);
+});
+
+test('a switched version slower than a minute to fail still gets its playlist back', async () => {
+  const plugin = await switchWithPlaylist();
+  const switchedUrl = videoUrl(MOVIE, '&MediaSourceId=v2');
+  plugin.mpvProps.set('stream-open-filename', switchedUrl);
+  await plugin.hooks.on_load(() => {});
+
+  // mpv gives up on an unreachable server after its 60s network timeout.
+  plugin.clock.now += 61000;
+  plugin.mpvProps.set('playlist-count', 1);
+  plugin.mpvProps.set('playlist-pos', 0);
+  plugin.mpvProps.set('playlist/0/filename', switchedUrl);
+  plugin.emit('mpv.end-file');
+
+  assert.equal(loadfiles(plugin).length, 2);
+});
+
+test('a version switch that never starts loading lets its held playlist expire', async () => {
+  const plugin = await switchWithPlaylist();
+
+  plugin.clock.now += 61000;
+  await playTracked(plugin, videoUrl(MOVIE, '&MediaSourceId=v2'));
+
+  assert.deepEqual(loadfiles(plugin), []);
+});
+
+test('a failed version switch with the next episode queued still sends its stop report', async () => {
+  const plugin = loadPlugin({
+    prefs: { sync_playback_progress: true, autoplay_next_episode: true },
+    respond(url) {
+      if (url.includes('/PlaybackInfo')) return twoVersionsInfo;
+      return pilotWithNextEpisode(url) || defaultRespond(url);
+    },
+  });
+  await playTracked(plugin);
+  const nextEpisode = loadfiles(plugin)[0][1];
+  plugin.mpvProps.set('playlist-count', 2);
+  plugin.mpvProps.set('playlist-pos', 0);
+  plugin.mpvProps.set('playlist/1/filename', nextEpisode);
+  plugin.commands.length = 0;
+  const stops = () =>
+    plugin.postsTo('/Sessions/Playing/Stopped').map(({ data }) => data.MediaSourceId);
+
+  plugin.findMenuItem('Jellyfin Version').subItems[1].action();
+  plugin.emit('mpv.end-file');
+  assert.deepEqual(stops(), [], 'replaced, the old version waits for the new one');
+
+  const switchedUrl = videoUrl(MOVIE, '&MediaSourceId=v2');
+  plugin.mpvProps.set('stream-open-filename', switchedUrl);
+  await plugin.hooks.on_load(() => {});
+  plugin.mpvProps.set('playlist-count', 1);
+  plugin.mpvProps.set('playlist-pos', 0);
+  plugin.mpvProps.set('playlist/0/filename', switchedUrl);
+  plugin.emit('mpv.end-file');
+  await flush();
+
+  assert.deepEqual(stops(), ['v1'], 'nothing advances from a failed load');
+  assert.deepEqual(
+    loadfiles(plugin).map((args) => args[1]),
+    [nextEpisode],
+    'the next episode is back in the playlist'
+  );
+});
+
+test('a failed version switch whose queued next episode was removed still sends its stop report', async () => {
+  const plugin = loadPlugin({
+    prefs: { sync_playback_progress: true, autoplay_next_episode: true },
+    respond(url) {
+      if (url.includes('/PlaybackInfo')) return twoVersionsInfo;
+      return pilotWithNextEpisode(url) || defaultRespond(url);
+    },
+  });
+  await playTracked(plugin);
+  // The viewer took the queued episode out of the playlist.
+  plugin.mpvProps.set('playlist-count', 1);
+  plugin.mpvProps.set('playlist-pos', 0);
+  const stops = () =>
+    plugin.postsTo('/Sessions/Playing/Stopped').map(({ data }) => data.MediaSourceId);
+
+  plugin.findMenuItem('Jellyfin Version').subItems[1].action();
+  plugin.emit('mpv.end-file');
+
+  const switchedUrl = videoUrl(MOVIE, '&MediaSourceId=v2');
+  plugin.mpvProps.set('stream-open-filename', switchedUrl);
+  await plugin.hooks.on_load(() => {});
+  plugin.mpvProps.set('playlist/0/filename', switchedUrl);
+  plugin.emit('mpv.end-file');
+  await flush();
+
+  assert.deepEqual(stops(), ['v1']);
 });
 
 test('another file opened while a version switch loads drops the held playlist', async () => {

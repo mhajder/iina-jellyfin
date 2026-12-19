@@ -1063,8 +1063,10 @@ function switchVersion(version) {
     withMediaSourceId(playing.url, version.id),
     mpv.getString('media-title') || null,
     // The next episode autoplay queued comes back with the rest, so it stays
-    // queued rather than being looked up and queued a second time.
-    { keepAutoplayQueue: true }
+    // queued rather than being looked up and queued a second time. With
+    // nothing after this entry nothing comes back, so the flag is cleared:
+    // kept, a failed switch would skip the previous item's stop report.
+    { keepAutoplayQueue: after.length > 0 }
   );
 }
 
@@ -1225,20 +1227,21 @@ function noteVersionSwitchLoad(isSwitchedVersion) {
 /**
  * The switched version ended without loading (a missing or unreachable
  * file): the playlist it replaced goes back around it, as it would have once
- * it loaded.
+ * it loaded. Returns whether the file that ended was such a failed switch.
  */
 function restorePlaylistOfFailedSwitch() {
   const queue = pendingPlaylistQueue;
-  if (!queue || !queue.fromVersionSwitch || !queue.loading) return;
+  if (!queue || !queue.fromVersionSwitch || !queue.loading) return false;
   // A failed load stays in the playlist. Without it there, another file
   // replaced the playlist while the switch loaded: it is not the place.
   if (!playlistHasVersion(queue.itemId, queue.mediaSourceId)) {
     debugLog('The playlist was replaced during the version switch, dropping its held entries');
     pendingPlaylistQueue = null;
-    return;
+    return true;
   }
   debugLog('The switched version did not load, putting the playlist back');
   flushPendingPlaylistQueue(null);
+  return true;
 }
 
 /** Whether a playlist entry plays this version of the item. */
@@ -1271,10 +1274,21 @@ function flushPendingPlaylistQueue(fileUrl) {
     return;
   }
 
-  const { items, before = [], at, itemId, afterCurrent } = pendingPlaylistQueue;
+  const {
+    items,
+    before = [],
+    at,
+    itemId,
+    afterCurrent,
+    fromVersionSwitch,
+    loading,
+  } = pendingPlaylistQueue;
   pendingPlaylistQueue = null;
 
-  if (Date.now() - at > PENDING_QUEUE_TTL_MS) {
+  // A version switch whose load has started is followed to its end (loaded,
+  // failed or replaced), however long the server takes: the TTL would drop
+  // the viewer's whole playlist.
+  if (!(fromVersionSwitch && loading) && Date.now() - at > PENDING_QUEUE_TTL_MS) {
     debugLog('Queued playlist items are stale, not appending them');
     return;
   }
@@ -1456,8 +1470,16 @@ async function openWebLink(url) {
   clearQueuedFlag();
   // Replaying the link (Previous, a looping playlist) finds the rest already
   // queued right behind it, and must not append it a second time.
+  // Compared on the item: a version switch puts the entry back in another
+  // version, whose URL carries its MediaSourceId.
   const nextEntry = mpv.getString(`playlist/${mpv.getNumber('playlist-pos') + 1}/filename`);
-  const alreadyQueued = Boolean(rest.length && nextEntry && nextEntry === rest[0].streamUrl);
+  const nextInfo = nextEntry && rest.length ? parseJellyfinUrl(nextEntry) : null;
+  const alreadyQueued = Boolean(
+    rest.length &&
+    nextEntry &&
+    (nextEntry === rest[0].streamUrl ||
+      (nextInfo && normalizeItemId(nextInfo.itemId) === normalizeItemId(rest[0].itemId)))
+  );
   pendingPlaylistQueue =
     rest.length && !alreadyQueued
       ? { items: rest, at: Date.now(), itemId: first.itemId, afterCurrent: true }
@@ -1589,7 +1611,7 @@ event.on('mpv.end-file', () => {
   cancelPendingSetup();
   const queuedForAutoplay = isQueued();
   const isReplacingPlayback = consumeReplacementGuard();
-  if (!isReplacingPlayback) restorePlaylistOfFailedSwitch();
+  const isFailedSwitch = !isReplacingPlayback && restorePlaylistOfFailedSwitch();
   debugLog(
     'mpv.end-file triggered, isReplacingPlayback=' +
       isReplacingPlayback +
@@ -1602,7 +1624,10 @@ event.on('mpv.end-file', () => {
     markTrackedFileEnded();
     return;
   }
-  if (queuedForAutoplay) {
+  // A failed version switch kept the autoplay flag for a load that never
+  // came: nothing advances from it, so the previous item's stop is sent now.
+  if (isFailedSwitch) clearQueuedFlag();
+  if (queuedForAutoplay && !isFailedSwitch) {
     // Next episode is queued via insert-next — mpv will auto-advance
     debugLog('Autoplay queued, mpv will play next episode — skipping stop cleanup');
     markTrackedFileEnded();
