@@ -580,6 +580,9 @@ function createMediaActionsManager({
       // item and the track. Server-side names like "English.srt" repeat across
       // the library and would otherwise overwrite each other.
       const sanitizedItemId = String(itemId).replace(/[^a-zA-Z0-9_-]/g, '_');
+      // The index comes from the server too: a "/" or ".." in it must not
+      // take the file out of @tmp.
+      const sanitizedIndex = String(streamIndex).replace(/[^a-zA-Z0-9_-]/g, '_');
       // The file always ends in the extension of the format requested above:
       // Jellyfin converts to it, and mpv picks its parser by the extension, so
       // a server-side "Movie.sub" kept as .sub would be read as the wrong format.
@@ -592,7 +595,7 @@ function createMediaActionsManager({
       }
       const suffix = `${stem.replace(/[^a-zA-Z0-9._-]/g, '_')}.${extension}`;
 
-      const fileName = `jellyfin_${sanitizedItemId}_${streamIndex}_${suffix}`;
+      const fileName = `jellyfin_${sanitizedItemId}_${sanitizedIndex}_${suffix}`;
       log(`Using filename: ${fileName}`);
 
       const localPath = `@tmp/${fileName}`;
