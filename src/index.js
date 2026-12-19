@@ -267,6 +267,7 @@ const { setupAutoplayForEpisode, cancelPendingSetup, resetForNewFile, clearQueue
     fetchItemMetadata,
     mediaTitleOption,
     t,
+    onQueued: rememberQueuedTitle,
     log: debugLog,
   });
 
@@ -1044,9 +1045,26 @@ function switchVersion(version) {
   debugLog(`Switching ${playing.itemId} to version ${version.id} at ${position}s`);
   versionSwitch.begin(playing.itemId, version.id, position);
   core.osd(t('osd.switchingVersion', { version: version.label }));
+  // Reopening replaces the playlist: the entries around this one go back in
+  // once the new version has loaded.
+  const { before, after } = playlistAroundCurrent();
+  pendingPlaylistQueue =
+    before.length || after.length
+      ? {
+          before,
+          items: after,
+          at: Date.now(),
+          itemId: playing.itemId,
+          fromVersionSwitch: true,
+          mediaSourceId: version.id,
+        }
+      : null;
   openInCurrentWindow(
     withMediaSourceId(playing.url, version.id),
-    mpv.getString('media-title') || null
+    mpv.getString('media-title') || null,
+    // The next episode autoplay queued comes back with the rest, so it stays
+    // queued rather than being looked up and queued a second time.
+    { keepAutoplayQueue: true }
   );
 }
 
@@ -1110,11 +1128,14 @@ function openInNewInstance(streamUrl, title) {
 /**
  * Open media in the current window, replacing what is playing
  */
-function openInCurrentWindow(streamUrl, title) {
+function openInCurrentWindow(streamUrl, title, { keepAutoplayQueue = false } = {}) {
   debugLog('Opening media in current window: ' + streamUrl);
 
-  // Set replacement guard so end-file handler doesn't send spurious stop
-  if (getCurrentPlaybackSession()) {
+  // Set replacement guard so end-file handler doesn't send spurious stop.
+  // A version switch keeping the autoplay queue sets it even without a
+  // tracking session (sync off, or still starting): end-file would otherwise
+  // clear the queued flag of the next episode that comes back with the rest.
+  if (getCurrentPlaybackSession() || keepAutoplayQueue) {
     markReplacingPlayback();
   }
 
@@ -1124,7 +1145,7 @@ function openInCurrentWindow(streamUrl, title) {
   try {
     mpv.command('playlist-clear', []);
     // Reset autoplay state when starting new playback
-    clearQueuedFlag();
+    if (!keepAutoplayQueue) clearQueuedFlag();
   } catch (clearError) {
     debugLog(`Could not clear playlist before opening: ${clearError.message}`);
   }
@@ -1133,14 +1154,112 @@ function openInCurrentWindow(streamUrl, title) {
   // properly triggers IINA's native lifecycle and sleep prevention checks.
   // Set force-media-title BEFORE core.open so mpv uses it when loadfile runs.
   if (title) {
+    // Kept for a version switch made later in the playlist, which puts this
+    // entry back in front of the one playing.
+    rememberQueuedTitle(streamUrl, title);
     setTitleForNextItem(title, streamUrl);
   }
   core.open(streamUrl);
 }
 
-// Items waiting to join the playlist behind the one currently being opened.
+// Items waiting to join the playlist around the one currently being opened:
+// `items` go behind it, `before` (a version switch) in front of it.
 let pendingPlaylistQueue = null;
 const PENDING_QUEUE_TTL_MS = 60000;
+
+// The titles this plugin gave the entries it queued. mpv keeps a per-file
+// title option to itself, so a playlist rebuilt after a version switch would
+// otherwise show raw URLs.
+const queuedTitles = new Map();
+const QUEUED_TITLES_LIMIT = 500;
+
+function rememberQueuedTitle(streamUrl, title) {
+  if (!streamUrl || !title) return;
+  queuedTitles.delete(streamUrl);
+  queuedTitles.set(streamUrl, title);
+  if (queuedTitles.size > QUEUED_TITLES_LIMIT) {
+    queuedTitles.delete(queuedTitles.keys().next().value);
+  }
+}
+
+/** The playlist entries before and after the one playing, with their titles. */
+function playlistAroundCurrent() {
+  const before = [];
+  const after = [];
+  try {
+    const count = Number(mpv.getNumber('playlist-count'));
+    const position = Number(mpv.getNumber('playlist-pos'));
+    if (!Number.isFinite(count) || !Number.isFinite(position) || position < 0) {
+      return { before, after };
+    }
+    for (let index = 0; index < count; index++) {
+      if (index === position) continue;
+      const streamUrl = mpv.getString(`playlist/${index}/filename`);
+      if (!streamUrl) continue;
+      const title = queuedTitles.get(streamUrl) || mpv.getString(`playlist/${index}/title`) || null;
+      (index < position ? before : after).push({ streamUrl, title });
+    }
+  } catch (error) {
+    debugLog(`Could not read the playlist: ${error.message}`);
+  }
+  return { before, after };
+}
+
+/**
+ * A file starts loading while a version switch holds the playlist. The
+ * switched version marks the held entries as waiting on its load; any other
+ * file replaced the switch (the viewer opened something else), so they are
+ * dropped rather than turning up around a later play of the item.
+ */
+function noteVersionSwitchLoad(isSwitchedVersion) {
+  const queue = pendingPlaylistQueue;
+  if (!queue || !queue.fromVersionSwitch) return;
+  if (isSwitchedVersion) {
+    queue.loading = true;
+  } else {
+    debugLog('Another file replaced the version switch, dropping its held playlist');
+    pendingPlaylistQueue = null;
+  }
+}
+
+/**
+ * The switched version ended without loading (a missing or unreachable
+ * file): the playlist it replaced goes back around it, as it would have once
+ * it loaded.
+ */
+function restorePlaylistOfFailedSwitch() {
+  const queue = pendingPlaylistQueue;
+  if (!queue || !queue.fromVersionSwitch || !queue.loading) return;
+  // A failed load stays in the playlist. Without it there, another file
+  // replaced the playlist while the switch loaded: it is not the place.
+  if (!playlistHasVersion(queue.itemId, queue.mediaSourceId)) {
+    debugLog('The playlist was replaced during the version switch, dropping its held entries');
+    pendingPlaylistQueue = null;
+    return;
+  }
+  debugLog('The switched version did not load, putting the playlist back');
+  flushPendingPlaylistQueue(null);
+}
+
+/** Whether a playlist entry plays this version of the item. */
+function playlistHasVersion(itemId, mediaSourceId) {
+  try {
+    const count = Number(mpv.getNumber('playlist-count')) || 0;
+    for (let index = 0; index < count; index++) {
+      const info = parseJellyfinUrl(mpv.getString(`playlist/${index}/filename`));
+      if (
+        info &&
+        normalizeItemId(info.itemId) === normalizeItemId(itemId) &&
+        normalizeItemId(info.mediaSourceId) === normalizeItemId(mediaSourceId)
+      ) {
+        return true;
+      }
+    }
+  } catch (error) {
+    debugLog(`Could not read the playlist: ${error.message}`);
+  }
+  return false;
+}
 
 /**
  * Append the items held back by handlePlayMediaList or a Jellyfin web link.
@@ -1152,7 +1271,7 @@ function flushPendingPlaylistQueue(fileUrl) {
     return;
   }
 
-  const { items, at, itemId, afterCurrent } = pendingPlaylistQueue;
+  const { items, before = [], at, itemId, afterCurrent } = pendingPlaylistQueue;
   pendingPlaylistQueue = null;
 
   if (Date.now() - at > PENDING_QUEUE_TTL_MS) {
@@ -1178,22 +1297,36 @@ function flushPendingPlaylistQueue(fileUrl) {
     const position = Number(mpv.getNumber('playlist-pos'));
     if (Number.isFinite(position) && position >= 0) insertAt = position + 1;
   }
-  let appended = 0;
-  for (const item of items) {
+  const queue = (item, args) => {
     try {
-      const args =
-        insertAt === null
-          ? [item.streamUrl, 'append']
-          : [item.streamUrl, 'insert-at', String(insertAt + appended)];
       if (item.title && setTitles) {
-        if (insertAt === null) args.push('-1');
+        if (args[1] === 'append') args.push('-1');
         args.push(mediaTitleOption(item.title));
       }
       mpv.command('loadfile', args);
-      appended++;
+      rememberQueuedTitle(item.streamUrl, item.title);
+      return true;
     } catch (error) {
       debugLog(`Could not append queued item "${item.title}": ${error}`);
+      return false;
     }
+  };
+  // Entries in front of the playing one go back in their order at the start.
+  let inserted = 0;
+  for (const item of before) {
+    if (queue(item, [item.streamUrl, 'insert-at', String(inserted)])) inserted++;
+  }
+  if (insertAt !== null) insertAt += inserted;
+  let appended = 0;
+  for (const item of items) {
+    const args =
+      insertAt === null
+        ? [item.streamUrl, 'append']
+        : [item.streamUrl, 'insert-at', String(insertAt + appended)];
+    if (queue(item, args)) appended++;
+  }
+  if (before.length) {
+    debugLog(`Inserted ${inserted} of ${before.length} earlier item(s) back into the playlist`);
   }
   debugLog(`Appended ${appended} of ${items.length} queued item(s) to the playlist`);
 }
@@ -1357,6 +1490,7 @@ mpv.addHook('on_load', 50, async (next) => {
     // A per-file start set here applies before mpv opens the file, and wins
     // over IINA's own resume point, which mpv has already read by now.
     const start = versionSwitch.startPositionFor(parseJellyfinUrl(url));
+    noteVersionSwitchLoad(start !== null);
     if (start !== null) {
       mpv.set('file-local-options/start', String(start));
     } else if (webLinkEntry && !webLinkEntry.isLinkedItem) {
@@ -1455,6 +1589,7 @@ event.on('mpv.end-file', () => {
   cancelPendingSetup();
   const queuedForAutoplay = isQueued();
   const isReplacingPlayback = consumeReplacementGuard();
+  if (!isReplacingPlayback) restorePlaylistOfFailedSwitch();
   debugLog(
     'mpv.end-file triggered, isReplacingPlayback=' +
       isReplacingPlayback +

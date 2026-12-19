@@ -1977,6 +1977,196 @@ test('an item with several versions can be switched from the menu at the current
   );
 });
 
+const twoVersionsInfo = {
+  statusCode: 200,
+  data: {
+    PlaySessionId: 'ps',
+    MediaSources: [
+      { Id: 'v1', Name: '4K' },
+      { Id: 'v2', Name: '1080p' },
+    ],
+  },
+};
+
+test('switching versions keeps the playlist around the item, with its titles', async () => {
+  const plugin = loadPlugin({
+    prefs: { sync_playback_progress: true, set_video_title: true, show_notifications: false },
+    respond(url) {
+      if (url.includes('/PlaybackInfo')) return twoVersionsInfo;
+      return defaultRespond(url);
+    },
+  });
+  plugin.loadSidebar();
+  plugin.sidebar.handlers['play-media-list']({
+    items: [
+      { streamUrl: videoUrl(MOVIE), title: 'Movie' },
+      { streamUrl: audioUrl(TRACK_2), title: 'Track 2' },
+    ],
+  });
+  await playTracked(plugin);
+
+  // The viewer's playlist: an entry before the movie, the queued track and a
+  // local file after it.
+  plugin.mpvProps.set('playlist-count', 4);
+  plugin.mpvProps.set('playlist-pos', 1);
+  plugin.mpvProps.set('playlist/0/filename', audioUrl(TRACK_3));
+  plugin.mpvProps.set('playlist/0/title', 'Earlier');
+  plugin.mpvProps.set('playlist/2/filename', audioUrl(TRACK_2));
+  plugin.mpvProps.set('playlist/3/filename', '/Users/viewer/clip.mp4');
+  plugin.commands.length = 0;
+
+  plugin.core.status.position = 600;
+  plugin.mpvProps.set('media-title', 'Movie');
+  plugin.findMenuItem('Jellyfin Version').subItems[1].action();
+
+  const switchedUrl = videoUrl(MOVIE, '&MediaSourceId=v2');
+  assert.equal(plugin.opened.at(-1), switchedUrl);
+  assert.deepEqual(plugin.commands, [['playlist-clear']], 'nothing is queued before the load');
+
+  plugin.emit('mpv.end-file');
+  await playTracked(plugin, switchedUrl);
+
+  assert.deepEqual(
+    plugin.commands.filter(([name]) => name === 'loadfile'),
+    [
+      ['loadfile', audioUrl(TRACK_3), 'insert-at', '0', 'force-media-title=%7%Earlier'],
+      ['loadfile', audioUrl(TRACK_2), 'append', '-1', 'force-media-title=%7%Track 2'],
+      ['loadfile', '/Users/viewer/clip.mp4', 'append'],
+    ]
+  );
+});
+
+async function switchWithPlaylist() {
+  const plugin = loadPlugin({
+    prefs: { sync_playback_progress: true, set_video_title: true, show_notifications: false },
+    respond(url) {
+      if (url.includes('/PlaybackInfo')) return twoVersionsInfo;
+      return defaultRespond(url);
+    },
+  });
+  await playTracked(plugin);
+  plugin.mpvProps.set('playlist-count', 3);
+  plugin.mpvProps.set('playlist-pos', 1);
+  plugin.mpvProps.set('playlist/0/filename', audioUrl(TRACK_2));
+  plugin.mpvProps.set('playlist/2/filename', audioUrl(TRACK_3));
+  plugin.commands.length = 0;
+
+  plugin.findMenuItem('Jellyfin Version').subItems[1].action();
+  plugin.emit('mpv.end-file');
+  return plugin;
+}
+
+const loadfiles = (plugin) => plugin.commands.filter(([name]) => name === 'loadfile');
+
+test('a switched version that fails to load puts the playlist back around it', async () => {
+  const plugin = await switchWithPlaylist();
+  const switchedUrl = videoUrl(MOVIE, '&MediaSourceId=v2');
+
+  plugin.mpvProps.set('stream-open-filename', switchedUrl);
+  await plugin.hooks.on_load(() => {});
+  assert.deepEqual(loadfiles(plugin), [], 'nothing is put back while it loads');
+
+  // The file is missing: it ends without ever loading, and stays in the
+  // playlist.
+  plugin.mpvProps.set('playlist-count', 1);
+  plugin.mpvProps.set('playlist-pos', 0);
+  plugin.mpvProps.set('playlist/0/filename', switchedUrl);
+  plugin.emit('mpv.end-file');
+  assert.deepEqual(loadfiles(plugin), [
+    ['loadfile', audioUrl(TRACK_2), 'insert-at', '0'],
+    ['loadfile', audioUrl(TRACK_3), 'append'],
+  ]);
+
+  // Played again later, the item does not bring the old playlist back.
+  await playTracked(plugin, switchedUrl);
+  assert.equal(loadfiles(plugin).length, 2);
+});
+
+test('another file opened while a version switch loads drops the held playlist', async () => {
+  const plugin = await switchWithPlaylist();
+  plugin.mpvProps.set('stream-open-filename', videoUrl(MOVIE, '&MediaSourceId=v2'));
+  await plugin.hooks.on_load(() => {});
+
+  // The viewer opens a file of their own before the switched version loads:
+  // its playlist replaces the switch's, which then ends.
+  plugin.mpvProps.set('playlist-count', 1);
+  plugin.mpvProps.set('playlist-pos', 0);
+  plugin.mpvProps.set('playlist/0/filename', '/Users/viewer/clip.mp4');
+  plugin.emit('mpv.end-file');
+  plugin.mpvProps.set('stream-open-filename', '/Users/viewer/clip.mp4');
+  await plugin.hooks.on_load(() => {});
+  plugin.emit('iina.file-loaded', '/Users/viewer/clip.mp4');
+
+  assert.deepEqual(loadfiles(plugin), []);
+});
+
+test('switching versions keeps the next episode autoplay queued, without queuing it twice', async () => {
+  const episode = (id, number, name) => ({
+    Id: id,
+    Name: name,
+    IndexNumber: number,
+    MediaSources: [{ Id: id }],
+  });
+  const plugin = loadPlugin({
+    prefs: { sync_playback_progress: true, autoplay_next_episode: true },
+    respond(url) {
+      if (url.includes('/PlaybackInfo')) return twoVersionsInfo;
+      if (url.includes('/Shows/series-1/Episodes')) {
+        return {
+          statusCode: 200,
+          data: { Items: [episode(MOVIE, 1, 'Pilot'), episode(OTHER, 2, 'Second')] },
+        };
+      }
+      if (url.includes(`/Items/${MOVIE}?`)) {
+        return {
+          statusCode: 200,
+          data: {
+            Name: 'Pilot',
+            Type: 'Episode',
+            SeriesId: 'series-1',
+            SeasonId: 'season-1',
+            SeriesName: 'Show',
+            ParentIndexNumber: 1,
+            IndexNumber: 1,
+            UserData: {},
+          },
+        };
+      }
+      return defaultRespond(url);
+    },
+  });
+
+  await playTracked(plugin);
+  const nextEpisode = plugin.commands.find(([name]) => name === 'loadfile')[1];
+  plugin.mpvProps.set('playlist-count', 2);
+  plugin.mpvProps.set('playlist-pos', 0);
+  plugin.mpvProps.set('playlist/1/filename', nextEpisode);
+  plugin.commands.length = 0;
+
+  plugin.findMenuItem('Jellyfin Version').subItems[1].action();
+  plugin.emit('mpv.end-file');
+  await playTracked(plugin, videoUrl(MOVIE, '&MediaSourceId=v2'));
+
+  const queued = plugin.commands.filter(([name]) => name === 'loadfile');
+  assert.equal(queued.length, 1, 'the next episode comes back once');
+  assert.deepEqual(queued[0].slice(1, 3), [nextEpisode, 'append']);
+
+  // Still queued for autoplay: the new version's stop report waits for the
+  // next episode (the old version's was sent when it was replaced).
+  const stops = () => plugin.postsTo('/Sessions/Playing/Stopped').map(({ data }) => data);
+  assert.deepEqual(
+    stops().map((stop) => stop.MediaSourceId),
+    ['v1']
+  );
+  plugin.emit('mpv.end-file');
+  assert.equal(stops().length, 1);
+  await playTracked(plugin, nextEpisode);
+  assert.deepEqual(
+    stops().map((stop) => stop.MediaSourceId),
+    ['v1', 'v2']
+  );
+});
+
 test('a file that is not a Jellyfin item removes the version submenu', async () => {
   const plugin = loadPlugin({
     respond(url) {

@@ -16,6 +16,9 @@ function createAutoplayManager({
   fetchItemMetadata,
   mediaTitleOption,
   t = (key) => key,
+  // Told the URL and title of each episode queued, so the title can be put
+  // back if the playlist is rebuilt.
+  onQueued = () => {},
   log,
 }) {
   let lastProcessedEpisodeId = null;
@@ -310,6 +313,7 @@ function createAutoplayManager({
         args.push('-1', mediaTitleOption(episodeTitle));
       }
       mpv.command('loadfile', args);
+      onQueued(nextEpisode.playUrl, episodeTitle);
 
       lastQueuedUrl = nextEpisode.playUrl;
       if (nextEpisode.contextSeasonId) {
