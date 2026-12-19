@@ -18,7 +18,7 @@
     'Auch das Öffnen eines Jellyfin-Links mit API-Schlüssel (etwa eines Download-Links) fügt diesen Server hinzu und meldet Sie an, sofern <strong>Über Jellyfin-Links anmelden</strong> nicht ausgeschaltet ist.',
   'help.browse.title': 'Durchsuchen und Abspielen',
   'help.browse.1':
-    'Zum Abspielen einen Film, eine Episode oder einen Titel auswählen. Suche, Weiterschauen, Ihre Mediatheken, Favoriten und Musikalben finden Sie im Browser; beim Abspielen eines Albums werden alle seine Titel eingereiht.',
+    'Karten unter Weiterschauen und Als Nächstes spielen mit einem Klick. Ein Film, eine Serie oder ein Album öffnet zuerst seine Seite: Klicken Sie dort auf <strong>Abspielen</strong> oder auf eine Episode oder einen Titel. Suche, Weiterschauen, Ihre Mediatheken, Favoriten und Musikalben finden Sie im Browser; beim Abspielen eines Albums werden alle seine Titel eingereiht.',
   'help.browse.2':
     'Standardmäßig öffnet sich jedes Video in einem neuen IINA-Fenster, damit Sie weiter stöbern können. Schalten Sie <strong>Medien in neuem IINA-Fenster öffnen</strong> aus, um im aktuellen Fenster abzuspielen.',
   'help.browse.3':

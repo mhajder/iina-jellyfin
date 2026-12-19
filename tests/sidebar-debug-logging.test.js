@@ -13,6 +13,7 @@ function loadSidebar() {
     window: {
       createSidebarAuthServerMethods: () => ({}),
       createSidebarMediaMethods: () => ({}),
+      createSidebarViewMethods: () => ({}),
     },
     document: { readyState: 'loading', addEventListener() {} },
     console: { log: (line) => logged.push(line) },

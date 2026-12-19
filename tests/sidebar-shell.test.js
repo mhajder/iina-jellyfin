@@ -28,7 +28,13 @@ const MEDIA_METHODS = [
   'hideAlbumTracks',
   'scrollToTop',
   'refreshVisibleContent',
+  'loadContinueWatching',
+  'loadNextUp',
 ];
+
+// The detail page and account panel live in view-methods.js; the shell only
+// hands off to them, so they are recorded the same way.
+const VIEW_METHODS = ['setupViewControls', 'closeDetail', 'closeAccountPanel', 'renderAccount'];
 
 const flush = () => new Promise((resolve) => setImmediate(resolve));
 
@@ -82,6 +88,8 @@ function createElement(id, { classes = [], dataset = {}, style = {} } = {}) {
     click() {
       element.dispatch('click');
     },
+    focus() {},
+    select() {},
     closest(selector) {
       return classSet.has(selector.slice(1)) ? element : null;
     },
@@ -138,6 +146,9 @@ function createDom(readyState) {
     readyState,
     getElementById: get,
     querySelectorAll: (selector) => groups[selector] || [],
+    // Lists are drawn by the media mixin, which is recorded here, so none
+    // is ever shown yet.
+    querySelector: () => null,
     addEventListener(type, listener) {
       (documentListeners[type] ||= []).push(listener);
     },
@@ -200,6 +211,15 @@ function loadSidebar({ readyState = 'complete', bridge = true, respond } = {}) {
   context.window.createSidebarMediaMethods = () =>
     Object.fromEntries(
       MEDIA_METHODS.map((name) => [
+        name,
+        function (...args) {
+          mediaCalls.push({ name, args, receiver: this });
+        },
+      ])
+    );
+  context.window.createSidebarViewMethods = () =>
+    Object.fromEntries(
+      VIEW_METHODS.map((name) => [
         name,
         function (...args) {
           mediaCalls.push({ name, args, receiver: this });
@@ -557,7 +577,14 @@ test('choosing a tab shows only that tab', () => {
     contents.filter((c) => c.classList.contains('active')).map((c) => c.id),
     ['seriesTab']
   );
-  assert.deepEqual(env.mediaCalls, [], 'nothing loads while signed out');
+  assert.deepEqual(
+    env.mediaCallNames().filter((name) => name.startsWith('load')),
+    [],
+    'nothing loads while signed out'
+  );
+  // A tab leaves an open page and the account panel for its list.
+  assert.ok(env.mediaCallNames().includes('closeDetail'));
+  assert.ok(env.mediaCallNames().includes('closeAccountPanel'));
 });
 
 test('choosing a library tab while signed in loads it', () => {
@@ -567,27 +594,46 @@ test('choosing a library tab while signed in loads it', () => {
 
   for (const name of TABS) tab(name).click();
 
-  assert.deepEqual(env.mediaCallNames(), ['loadHomeTab', 'loadMovies', 'loadSeries', 'loadMusic']);
+  assert.deepEqual(
+    env.mediaCallNames().filter((name) => name.startsWith('load')),
+    ['loadHomeTab', 'loadMovies', 'loadSeries', 'loadMusic']
+  );
+});
+
+test('choosing a library tab again quietly reloads the list it shows', () => {
+  const env = loadSidebar();
+  env.sidebar.currentUser = { Id: 'user-1', Name: 'Ann' };
+  const tab = (name) => env.dom.groups['.tab-button'].find((b) => b.dataset.tab === name);
+  // Movies and Music show items, Series has none yet.
+  const shown = ['#moviesList .media-item', '#musicList .media-item'];
+  env.dom.document.querySelector = (selector) => (shown.includes(selector) ? {} : null);
+
+  for (const name of ['movies', 'series', 'music']) tab(name).click();
+
+  assert.deepEqual(
+    env.mediaCalls
+      .filter((call) => call.name.startsWith('load'))
+      .map((call) => [call.name, call.args[2].silent]),
+    [
+      ['loadMovies', true],
+      ['loadSeries', false],
+      ['loadMusic', true],
+    ]
+  );
 });
 
 // --- Controls -------------------------------------------------------------
 
-test('media controls hand off to the media methods', () => {
+test('the page and account controls are wired up once at start', () => {
   const env = loadSidebar();
-  const clicks = {
-    playEpisodeBtn: 'playSelectedEpisode',
-    openEpisodeInJellyfinBtn: 'openSelectedEpisodeInJellyfin',
-    cancelEpisodeBtn: 'hideEpisodeSelection',
-    playAllTracksBtn: 'playAllAlbumTracks',
-    openAlbumInJellyfinBtn: 'openAlbumInJellyfin',
-    cancelAlbumTracksBtn: 'hideAlbumTracks',
-  };
+  env.mediaCalls.length = 0;
+  // Start-up already ran; a second shell setup is what a reload would do.
+  env.sidebar.setupEventListeners();
 
-  for (const [id, method] of Object.entries(clicks)) {
-    env.mediaCalls.length = 0;
-    env.dom.get(id).click();
-    assert.deepEqual(env.mediaCallNames(), [method], id);
-  }
+  assert.deepEqual(
+    env.mediaCallNames().filter((name) => name === 'setupViewControls'),
+    ['setupViewControls']
+  );
 });
 
 test('changing a library sort or filter reloads that library', () => {
@@ -736,7 +782,7 @@ test('the filter buttons show and hide their filter panels', () => {
   for (const library of ['movies', 'series', 'music']) {
     const panel = env.dom.get(`${library}FilterPanel`);
     env.dom.get(`${library}FilterBtn`).click();
-    assert.equal(panel.style.display, 'block', library);
+    assert.equal(panel.style.display, 'flex', library);
     env.dom.get(`${library}FilterBtn`).click();
     assert.equal(panel.style.display, 'none', library);
   }
