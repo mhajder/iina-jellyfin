@@ -7,6 +7,19 @@
  * plays the first media source.
  */
 
+/**
+ * Whether two media source ids name the same version. Jellyfin writes them as
+ * 32 lowercase hex digits, but a URL may carry the GUID with dashes or in
+ * upper case, which Jellyfin accepts as the same id.
+ */
+function isSameMediaSourceId(left, right) {
+  const normalize = (id) =>
+    String(id || '')
+      .replace(/-/g, '')
+      .toLowerCase();
+  return Boolean(left) && Boolean(right) && normalize(left) === normalize(right);
+}
+
 /** The URL with its MediaSourceId parameter set to this version. */
 function withMediaSourceId(url, mediaSourceId) {
   const [base, query = ''] = String(url).split('?');
@@ -39,7 +52,8 @@ function versionLabel(source, index, t = (key) => key) {
  */
 function listVersions(playbackInfo, requestedMediaSourceId, t) {
   const sources = ((playbackInfo && playbackInfo.MediaSources) || []).filter((source) => source.Id);
-  const playing = sources.find((source) => source.Id === requestedMediaSourceId) || sources[0];
+  const playing =
+    sources.find((source) => isSameMediaSourceId(source.Id, requestedMediaSourceId)) || sources[0];
   return sources.map((source, index) => ({
     id: source.Id,
     label: versionLabel(source, index, t),
@@ -85,6 +99,7 @@ function createVersionSwitchState({ now = () => Date.now(), ttlMs = 30000 } = {}
 }
 
 module.exports = {
+  isSameMediaSourceId,
   withMediaSourceId,
   versionLabel,
   listVersions,

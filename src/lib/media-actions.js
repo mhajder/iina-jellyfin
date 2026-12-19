@@ -735,8 +735,16 @@ function createMediaActionsManager({
         return;
       }
 
+      // The URL may write the id as a GUID with dashes or in upper case.
+      const sourceKey = (id) =>
+        String(id || '')
+          .replace(/-/g, '')
+          .toLowerCase();
       const mediaSource =
-        playbackInfo.MediaSources.find((source) => source.Id === mediaSourceId) ||
+        (mediaSourceId &&
+          playbackInfo.MediaSources.find(
+            (source) => sourceKey(source.Id) === sourceKey(mediaSourceId)
+          )) ||
         playbackInfo.MediaSources[0];
       const mediaStreams = mediaSource.MediaStreams || [];
 
