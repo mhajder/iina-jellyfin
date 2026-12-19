@@ -43,9 +43,24 @@ function createPlaybackTrackingManager({
   // be auto-skipped and its seek could land after the resume seek.
   let resumeGate = settledGate(null);
 
+  // The same item and server can be written differently: a GUID with dashes
+  // or in upper case, a host in another case or with a trailing slash.
+  const itemKey = (id) =>
+    String(id || '')
+      .replace(/-/g, '')
+      .toLowerCase();
+  const serverKey = (url) =>
+    String(url || '')
+      .replace(/\/+$/, '')
+      .toLowerCase();
+
   function waitForStopReportOf(serverBase, itemId) {
     const pending = pendingStopReport;
-    if (!pending || pending.serverBase !== serverBase || pending.itemId !== itemId) {
+    if (
+      !pending ||
+      serverKey(pending.serverBase) !== serverKey(serverBase) ||
+      itemKey(pending.itemId) !== itemKey(itemId)
+    ) {
       return Promise.resolve();
     }
 
