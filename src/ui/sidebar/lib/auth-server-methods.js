@@ -288,11 +288,13 @@ window.createSidebarAuthServerMethods = function createSidebarAuthServerMethods(
 
     /**
      * Drop any connection still in flight so it cannot replace the server the
-     * user chose afterwards.
+     * user chose afterwards. A dropped startup connect no longer reaches its
+     * own cleanup, so the sign-in sheet stops hiding here.
      */
     cancelPendingConnect() {
       this.connectRequestCounter = (this.connectRequestCounter || 0) + 1;
       this.connectingServerId = null;
+      this.setAutoConnecting(false);
     },
 
     /**

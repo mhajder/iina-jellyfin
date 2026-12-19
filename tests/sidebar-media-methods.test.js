@@ -998,6 +998,30 @@ test('a Load more reply after a quiet reload replaced the list is dropped', asyn
   assert.equal(list.children.at(-1).textContent, 'Load more (2 of 3)');
 });
 
+test('a page loaded with Load more while a quiet reload is out stays on the list', async () => {
+  const { client, document, http } = createClient();
+  const movie = (n) => ({ Id: `m${n}`, Name: `Movie ${n}`, Type: 'Movie' });
+  http.reply = () => ({ Items: [movie(1)], TotalRecordCount: 3 });
+  await client.loadMovies();
+  const list = document.getElementById('moviesList');
+
+  http.reply = null;
+  const reload = client.loadMovies(0, null, { silent: true });
+  list.children.at(-1).click();
+  const [, quiet, page] = http.requests;
+  // The page answers first; the reload, asked before it, must not replace it.
+  page.resolve({ Items: [movie(2)], TotalRecordCount: 3 });
+  await flush();
+  quiet.resolve({ Items: [movie(1)], TotalRecordCount: 3 });
+  await reload;
+
+  assert.deepEqual(
+    list.children.map((el) => el.dataset.itemId),
+    ['m1', 'm2', undefined]
+  );
+  assert.equal(list.children.at(-1).textContent, 'Load more (2 of 3)');
+});
+
 test('the home tab loads continue watching, next up and recent items', async () => {
   const { client, document, http, scrolls } = createClient();
   http.reply = byPath({
@@ -1163,6 +1187,27 @@ test('a refresh on a library tab quietly reloads the list it shows', async () =>
   assert.deepEqual(
     list.children.map((el) => el.dataset.itemId),
     ['a2']
+  );
+});
+
+test('a refresh on the Songs view quietly reloads the songs it shows', async () => {
+  const { client, document, http } = createClient();
+  document.getElementById('musicViewSelect').value = 'songs';
+  http.reply = () => ({ Items: [{ Id: 't1', Name: 'Song 1', Type: 'Audio' }] });
+  await client.loadMusic();
+  showHomeTab(document, 'music');
+  const list = document.getElementById('musicList');
+
+  http.reply = null;
+  const refreshed = client.refreshVisibleContent();
+  assert.equal(http.requests.length, 2, 'the songs are asked again');
+  assert.equal(list.children[0].dataset.itemId, 't1', 'no loading state while it is out');
+  http.requests.at(-1).resolve({ Items: [{ Id: 't2', Name: 'Song 2', Type: 'Audio' }] });
+  await refreshed;
+
+  assert.deepEqual(
+    list.children.map((el) => el.dataset.itemId),
+    ['t2']
   );
 });
 

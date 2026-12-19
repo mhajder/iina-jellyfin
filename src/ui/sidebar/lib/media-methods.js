@@ -410,7 +410,7 @@ window.createSidebarMediaMethods = function createSidebarMediaMethods(debugLog, 
 
       const container = document.getElementById(`${section}List`);
       if (!button && !silent) container.innerHTML = state('loading', `sidebar.${section}.loading`);
-      const requestId = this.pageRequestId(section, button);
+      const requestId = this.pageRequestId(section, button, { silent });
 
       try {
         const sortValue = document.getElementById(`${section}SortSelect`).value.split(',');
@@ -478,12 +478,19 @@ window.createSidebarMediaMethods = function createSidebarMediaMethods(debugLog, 
      * page keeps the list's ticket, so changing a filter while it loads still
      * drops its reply. The load settles before its page is rendered, since a
      * page with nothing to show starts the next one from there.
+     *
+     * A further page asked for while a quiet reload is out takes a new ticket
+     * instead: sharing the reload's would let both replies through, and the
+     * reload's would then replace the page just added. The reload's reply is
+     * dropped, and the list keeps the page the user asked for.
      */
-    pageRequestId(key, button) {
+    pageRequestId(key, button, { silent = false } = {}) {
+      if (!this.quietLoads) this.quietLoads = {};
+      const current = this.requestIds ? this.requestIds[key] : undefined;
+      const quietReloadOut = this.isLoadPending(key) && this.quietLoads[key] === current;
       const requestId =
-        button && this.requestIds && this.requestIds[key] !== undefined
-          ? this.requestIds[key]
-          : this.nextRequestId(key);
+        button && current !== undefined && !quietReloadOut ? current : this.nextRequestId(key);
+      if (silent) this.quietLoads[key] = requestId;
       if (!this.pendingLoads) this.pendingLoads = {};
       this.pendingLoads[key] = requestId;
       return requestId;
@@ -1632,7 +1639,7 @@ window.createSidebarMediaMethods = function createSidebarMediaMethods(debugLog, 
 
       const container = document.getElementById('musicList');
       if (!button && !silent) container.innerHTML = state('loading', 'sidebar.music.loading');
-      const requestId = this.pageRequestId('music', button);
+      const requestId = this.pageRequestId('music', button, { silent });
 
       try {
         const viewMode = document.getElementById('musicViewSelect').value;
@@ -1796,7 +1803,9 @@ window.createSidebarMediaMethods = function createSidebarMediaMethods(debugLog, 
       }
 
       const itemEl = document.createElement('div');
-      itemEl.className = 'music-item list-row song-row';
+      // media-item, like every other list entry: it tells a list already
+      // shown, which switching back to the tab or a refresh keeps in place.
+      itemEl.className = 'media-item music-item list-row song-row';
       itemEl.dataset.itemId = item.Id;
       itemEl.dataset.itemType = item.Type;
       const esc = (value) => this.escapeHtml(value);

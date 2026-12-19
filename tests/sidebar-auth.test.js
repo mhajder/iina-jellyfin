@@ -1410,6 +1410,25 @@ test('the startup connect stops hiding the sign-in sheet once it is answered', a
   assert.equal(dom.document.body.classList.contains('auto-connecting'), false);
 });
 
+test('a startup connect dropped because its server was removed stops hiding the sign-in sheet', async () => {
+  let answer;
+  const { sidebar, dom } = createSidebar({
+    respond: () => new Promise((resolve) => (answer = resolve)),
+  });
+  const hidden = () => dom.document.body.classList.contains('auto-connecting');
+
+  sidebar.handleServersList({ servers: [serverA], activeServerId: 'srv-a' });
+  assert.equal(hidden(), true);
+
+  // The other browser view removes the server while it is still connecting.
+  sidebar.handleServersList({ servers: [], activeServerId: null });
+  assert.equal(hidden(), false);
+
+  answer({ status: 502, data: '' });
+  await flush();
+  assert.equal(hidden(), false);
+});
+
 test('a server switch does not hide the sign-in sheet', () => {
   const { sidebar, dom } = createSidebar({ respond: () => new Promise(() => {}) });
   sidebar.servers = [serverA, serverB];
