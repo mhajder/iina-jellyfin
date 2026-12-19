@@ -384,7 +384,9 @@ window.createSidebarAuthServerMethods = function createSidebarAuthServerMethods(
             }
 
             debugLog('Connected as: ' + this.currentUser.Name);
-            this.hideLoginForm();
+            // A sign-in the user is in the middle of stays open: closing the
+            // sheet would cancel its Quick Connect code and wipe the form.
+            if (!this.isSigningIn()) this.hideLoginForm();
             this.showMainContent();
             this.showLogoutButton();
             this.updateServerStatus(
@@ -425,6 +427,13 @@ window.createSidebarAuthServerMethods = function createSidebarAuthServerMethods(
           this.setAutoConnecting(false);
         }
       }
+    },
+
+    /** Whether a password or Quick Connect sign-in is under way in the sheet. */
+    isSigningIn() {
+      return Boolean(
+        this.loginInFlight || this.qcStarting || this.qcSecret || this.qcPollingInterval
+      );
     },
 
     setAutoConnecting(on) {
