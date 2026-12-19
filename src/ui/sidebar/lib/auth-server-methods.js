@@ -342,8 +342,11 @@ window.createSidebarAuthServerMethods = function createSidebarAuthServerMethods(
         });
         if (isStale()) return;
         let failedStatus = response.status;
+        // A proxy or single sign-on login page also answers 200, with HTML:
+        // only Jellyfin's JSON (and a user with an id) is a connection.
+        const isJson = (data) => Boolean(data) && typeof data === 'object';
 
-        if (response.status === 200 && response.data) {
+        if (response.status === 200 && isJson(response.data)) {
           const userResponse = await this.getHttpClient().get(`${serverData.serverUrl}/Users/Me`, {
             headers: {
               Authorization: this.buildAuthorizationHeader(
@@ -355,7 +358,7 @@ window.createSidebarAuthServerMethods = function createSidebarAuthServerMethods(
           if (isStale()) return;
           failedStatus = userResponse.status;
 
-          if (userResponse.status === 200 && userResponse.data) {
+          if (userResponse.status === 200 && isJson(userResponse.data) && userResponse.data.Id) {
             // Lists, selections and pickers on screen hold the previous
             // server's items, whose ids mean nothing on this one.
             this.resetMediaView();
