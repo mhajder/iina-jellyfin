@@ -698,8 +698,9 @@ function openJellyfinStandaloneWindow(sessionData) {
     // IINA keeps this window when it is closed (only hidden), so the frame is
     // set on the first open only: a window the user moved or resized opens
     // again where they left it instead of snapping back.
+    // Wide enough for the navigation column and a grid of five posters.
     if (!standaloneFrameSet) {
-      standaloneWindow.setFrame(400, 600, 100, 100);
+      standaloneWindow.setFrame(1120, 720, 100, 100);
       standaloneFrameSet = true;
     }
     standaloneWindow.setProperty({ title: t('window.browserTitle'), resizable: true });

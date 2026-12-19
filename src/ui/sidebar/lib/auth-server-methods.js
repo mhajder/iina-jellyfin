@@ -191,6 +191,7 @@ window.createSidebarAuthServerMethods = function createSidebarAuthServerMethods(
       if (!server) return;
 
       debugLog(`Switching to server: ${server.serverName}`);
+      if (typeof this.closeAccountPanel === 'function') this.closeAccountPanel();
       this.activeServerId = serverId;
       // A chosen server replaces the initial auto-connect; otherwise the next
       // server list would start connecting to the stored active server too.
@@ -319,6 +320,9 @@ window.createSidebarAuthServerMethods = function createSidebarAuthServerMethods(
         return true;
       };
       this.connectingServerId = serverData.id || serverData.serverId || null;
+      // The saved server connecting at startup: the sign-in sheet stays
+      // hidden meanwhile, unless it is opened on purpose (showLoginForm).
+      if (!this.initialAutoConnectDone) this.setAutoConnecting(true);
       // Any connection attempt replaces the initial auto-connect.
       this.initialAutoConnectDone = true;
 
@@ -416,7 +420,14 @@ window.createSidebarAuthServerMethods = function createSidebarAuthServerMethods(
       } finally {
         if (requestId === this.connectRequestCounter) {
           this.connectingServerId = null;
+          this.setAutoConnecting(false);
         }
+      }
+    },
+
+    setAutoConnecting(on) {
+      if (typeof document !== 'undefined' && document.body && document.body.classList) {
+        document.body.classList.toggle('auto-connecting', on);
       }
     },
 
@@ -621,6 +632,7 @@ window.createSidebarAuthServerMethods = function createSidebarAuthServerMethods(
       const statusEl = document.getElementById('serverStatus');
       statusEl.textContent = message;
       statusEl.className = `server-status ${status}`;
+      if (typeof this.renderAccount === 'function') this.renderAccount();
     },
 
     showConnectButton() {
@@ -636,6 +648,8 @@ window.createSidebarAuthServerMethods = function createSidebarAuthServerMethods(
     },
 
     showLoginForm() {
+      if (typeof this.closeAccountPanel === 'function') this.closeAccountPanel();
+      this.setAutoConnecting(false);
       document.getElementById('loginSection').style.display = 'block';
       this.switchLoginMethod('password');
       this.scrollToTop();

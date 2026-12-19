@@ -18,7 +18,7 @@
     'Abrir um link do Jellyfin que contenha uma chave de API (como um link de transferência) também adiciona esse servidor e inicia sessão, a menos que <strong>Iniciar sessão a partir de links do Jellyfin</strong> esteja desativado.',
   'help.browse.title': 'Navegar e reproduzir',
   'help.browse.1':
-    'Escolha um filme, episódio ou música para o reproduzir. A pesquisa, Continuar a ver, as suas bibliotecas, os favoritos e os álbuns de música estão todos no navegador; reproduzir um álbum coloca todas as faixas na fila.',
+    'Os cartões de Continuar a ver e A seguir reproduzem com um clique. Um filme, série ou álbum abre primeiro a sua página: carregue em <strong>Reproduzir</strong> ou clique num episódio ou faixa. A pesquisa, Continuar a ver, as suas bibliotecas, os favoritos e os álbuns de música estão todos no navegador; reproduzir um álbum coloca todas as faixas na fila.',
   'help.browse.2':
     'Por predefinição, cada vídeo abre numa nova janela do IINA para poder continuar a navegar. Desative <strong>Abrir conteúdos numa nova janela do IINA</strong> para reproduzir na janela atual.',
   'help.browse.3':
