@@ -1,6 +1,8 @@
 window.createSidebarMediaMethods = function createSidebarMediaMethods(debugLog, t = (key) => key) {
   // Items per request in the paged lists (movies, series, music)
   const PAGE_SIZE = 50;
+  // The library tabs and the method that loads each one's list
+  const LIBRARY_LOADERS = { movies: 'loadMovies', series: 'loadSeries', music: 'loadMusic' };
 
   // How long a failed Watched or Favorite toggle stays red
   const USER_DATA_FAILURE_MS = 2000;
@@ -385,23 +387,27 @@ window.createSidebarMediaMethods = function createSidebarMediaMethods(debugLog, 
       }
     },
 
-    loadMovies(startIndex = 0, button = null) {
-      return this.loadLibraryPage('movies', 'Movie', startIndex, button);
+    loadMovies(startIndex = 0, button = null, options = {}) {
+      return this.loadLibraryPage('movies', 'Movie', startIndex, button, options);
     },
 
-    loadSeries(startIndex = 0, button = null) {
-      return this.loadLibraryPage('series', 'Series', startIndex, button);
+    loadSeries(startIndex = 0, button = null, options = {}) {
+      return this.loadLibraryPage('series', 'Series', startIndex, button, options);
     },
 
     /**
      * One page of the Movies or Series tab, by its filters. Page 1 replaces
-     * the list; later pages come from its "Load more" button.
+     * the list; later pages come from its "Load more" button. `silent`
+     * reloads the list in place, as many items as were loaded (see
+     * quietPageLimit).
      */
-    async loadLibraryPage(section, itemType, startIndex, button) {
+    async loadLibraryPage(section, itemType, startIndex, button, { silent = false } = {}) {
       if (!this.currentServer || !this.currentUser) return;
 
+      if (silent && this.isLoadPending(section)) return;
+
       const container = document.getElementById(`${section}List`);
-      if (!button) container.innerHTML = state('loading', `sidebar.${section}.loading`);
+      if (!button && !silent) container.innerHTML = state('loading', `sidebar.${section}.loading`);
       const requestId = this.pageRequestId(section, button);
 
       try {
@@ -420,7 +426,7 @@ window.createSidebarMediaMethods = function createSidebarMediaMethods(debugLog, 
           Fields: `Overview,UserData,RunTimeTicks,ProductionYear,ImageTags,BackdropImageTags${itemType === 'Series' ? ',RecursiveItemCount' : ''}`,
           EnableImageTypes: 'Primary,Backdrop,Thumb',
           StartIndex: startIndex,
-          Limit: PAGE_SIZE,
+          Limit: silent ? this.quietPageLimit(container) : PAGE_SIZE,
         });
 
         if (filterValue === 'unwatched') {
@@ -442,6 +448,8 @@ window.createSidebarMediaMethods = function createSidebarMediaMethods(debugLog, 
         });
 
         if (!this.isLatestRequest(section, requestId)) return;
+        if (silent && !(await this.mayRenderQuietly(section, requestId))) return;
+        this.settleLoad(section, requestId);
 
         this.renderPage(container, response, {
           startIndex,
@@ -456,20 +464,37 @@ window.createSidebarMediaMethods = function createSidebarMediaMethods(debugLog, 
         });
       } catch (error) {
         debugLog(`Error loading ${section}:`, error);
-        if (!this.isLatestRequest(section, requestId)) return;
+        this.settleLoad(section, requestId);
+        // A quiet reload keeps the list it had rather than an error.
+        if (!this.isLatestRequest(section, requestId) || silent) return;
         this.pageFailed(container, button, state('error', `sidebar.${section}.failed`));
       }
     },
 
     /**
-     * The ticket for a page. A further page keeps the list's ticket, so
-     * changing a filter while it loads still drops its reply.
+     * The ticket for a page, marked as running like startLoad. A further
+     * page keeps the list's ticket, so changing a filter while it loads still
+     * drops its reply. The load settles before its page is rendered, since a
+     * page with nothing to show starts the next one from there.
      */
     pageRequestId(key, button) {
-      if (button && this.requestIds && this.requestIds[key] !== undefined) {
-        return this.requestIds[key];
-      }
-      return this.nextRequestId(key);
+      const requestId =
+        button && this.requestIds && this.requestIds[key] !== undefined
+          ? this.requestIds[key]
+          : this.nextRequestId(key);
+      if (!this.pendingLoads) this.pendingLoads = {};
+      this.pendingLoads[key] = requestId;
+      return requestId;
+    },
+
+    /**
+     * How many items a quiet reload of a paged list asks for: all it has
+     * loaded so far in one request, so the pages opened with "Load more"
+     * stay on screen.
+     */
+    quietPageLimit(container) {
+      const loaded = (this.loadedCounts && this.loadedCounts[container.id]) || 0;
+      return Math.max(PAGE_SIZE, loaded);
     },
 
     /**
@@ -481,9 +506,15 @@ window.createSidebarMediaMethods = function createSidebarMediaMethods(debugLog, 
      * A page with nothing left to show loads the next one by itself.
      */
     renderPage(container, response, { startIndex, button, emptyHtml, filter, render, loadMore }) {
+      // The list this button belonged to was replaced meanwhile (a quiet
+      // reload): its page would land after the wrong items.
+      if (button && button.parentNode !== container) return;
       const data = response.data || {};
       const items = Array.isArray(data.Items) ? data.Items : [];
       if (button) button.remove();
+      const shown = startIndex + items.length;
+      this.loadedCounts = this.loadedCounts || {};
+      this.loadedCounts[container.id] = shown;
 
       if (items.length === 0) {
         if (startIndex === 0) container.innerHTML = emptyHtml;
@@ -502,7 +533,6 @@ window.createSidebarMediaMethods = function createSidebarMediaMethods(debugLog, 
         container.innerHTML = '';
       }
 
-      const shown = startIndex + items.length;
       const total = Number(data.TotalRecordCount);
       const hasMore = Number.isFinite(total) ? total > shown : items.length >= PAGE_SIZE;
       if (!hasMore) {
@@ -1289,7 +1319,8 @@ window.createSidebarMediaMethods = function createSidebarMediaMethods(debugLog, 
     /**
      * Quietly reload what the browser shows, after it was out of view: on a
      * series page its episode to watch next and the open season's episodes,
-     * or else the Home tab's Continue Watching and Next Up rows.
+     * or else the Home tab's Continue Watching and Next Up rows, or the
+     * Movies, Series or Music list.
      */
     async refreshVisibleContent() {
       if (!this.currentServer || !this.currentUser) return;
@@ -1314,7 +1345,17 @@ window.createSidebarMediaMethods = function createSidebarMediaMethods(debugLog, 
 
       if (this.isDetailOpen && this.isDetailOpen()) return;
       const activeTab = document.querySelector('.tab-button.active');
-      if (!activeTab || activeTab.dataset.tab !== 'home') return;
+      if (!activeTab) return;
+      const tab = activeTab.dataset.tab;
+      // Watching changes a library list's ticks and progress, and what the
+      // Unwatched filter lets through.
+      if (LIBRARY_LOADERS[tab]) {
+        if (!document.querySelector(`#${tab}List .media-item`)) return;
+        debugLog(`Refreshing the ${tab} tab after the browser was shown again`);
+        await this[LIBRARY_LOADERS[tab]](0, null, { silent: true });
+        return;
+      }
+      if (tab !== 'home') return;
       debugLog('Refreshing the Home tab after the browser was shown again');
       await Promise.all([
         this.loadContinueWatching({ silent: true }),
@@ -1580,12 +1621,15 @@ window.createSidebarMediaMethods = function createSidebarMediaMethods(debugLog, 
     /**
      * One page of the Music tab in its current view (albums, artists or
      * songs). Page 1 replaces the list; later pages come from "Load more".
+     * `silent` reloads the list in place, as loadLibraryPage does.
      */
-    async loadMusic(startIndex = 0, button = null) {
+    async loadMusic(startIndex = 0, button = null, { silent = false } = {}) {
       if (!this.currentServer || !this.currentUser) return;
 
+      if (silent && this.isLoadPending('music')) return;
+
       const container = document.getElementById('musicList');
-      if (!button) container.innerHTML = state('loading', 'sidebar.music.loading');
+      if (!button && !silent) container.innerHTML = state('loading', 'sidebar.music.loading');
       const requestId = this.pageRequestId('music', button);
 
       try {
@@ -1635,7 +1679,7 @@ window.createSidebarMediaMethods = function createSidebarMediaMethods(debugLog, 
           SortOrder: sortValue[1],
           EnableImageTypes: 'Primary',
           StartIndex: startIndex,
-          Limit: PAGE_SIZE,
+          Limit: silent ? this.quietPageLimit(container) : PAGE_SIZE,
         });
 
         if (genreValue !== 'all') {
@@ -1651,6 +1695,8 @@ window.createSidebarMediaMethods = function createSidebarMediaMethods(debugLog, 
         });
 
         if (!this.isLatestRequest('music', requestId)) return;
+        if (silent && !(await this.mayRenderQuietly('music', requestId))) return;
+        this.settleLoad('music', requestId);
 
         this.renderPage(container, response, {
           startIndex,
@@ -1662,7 +1708,8 @@ window.createSidebarMediaMethods = function createSidebarMediaMethods(debugLog, 
         });
       } catch (error) {
         debugLog('Error loading music:', error);
-        if (!this.isLatestRequest('music', requestId)) return;
+        this.settleLoad('music', requestId);
+        if (!this.isLatestRequest('music', requestId) || silent) return;
         this.pageFailed(container, button, state('error', 'sidebar.music.failed'));
       }
     },
@@ -1840,6 +1887,7 @@ window.createSidebarMediaMethods = function createSidebarMediaMethods(debugLog, 
         });
 
         if (!this.isLatestRequest('artistAlbums', requestId)) return;
+        this.settleLoad('artistAlbums', requestId);
 
         this.renderPage(container, response, {
           startIndex,

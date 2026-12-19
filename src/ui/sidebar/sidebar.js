@@ -384,8 +384,9 @@ class JellyfinSidebar {
         tabContents.forEach((content) => content.classList.remove('active'));
         document.getElementById(tabName + 'Tab').classList.add('active');
 
-        // A list already shown stays as it is, scrolled pages included;
-        // Home only quietly refreshes what watching changes.
+        // A list already shown stays on screen, its Load more pages included,
+        // and is quietly reloaded with what watching changed: progress, the
+        // watched ticks and what the Unwatched filter lets through.
         const shown = (id) => Boolean(document.querySelector(`#${id} .media-item`));
         if (tabName === 'home' && this.currentUser) {
           if (shown('recentList')) {
@@ -395,11 +396,11 @@ class JellyfinSidebar {
             this.loadHomeTab();
           }
         } else if (tabName === 'movies' && this.currentUser) {
-          if (!shown('moviesList')) this.loadMovies();
+          this.loadMovies(0, null, { silent: shown('moviesList') });
         } else if (tabName === 'series' && this.currentUser) {
-          if (!shown('seriesList')) this.loadSeries();
+          this.loadSeries(0, null, { silent: shown('seriesList') });
         } else if (tabName === 'music' && this.currentUser) {
-          if (!shown('musicList')) this.loadMusic();
+          this.loadMusic(0, null, { silent: shown('musicList') });
         } else if (tabName === 'search') {
           const input = document.getElementById('searchInput');
           input.focus();

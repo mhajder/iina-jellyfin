@@ -588,6 +588,28 @@ test('choosing a library tab while signed in loads it', () => {
   );
 });
 
+test('choosing a library tab again quietly reloads the list it shows', () => {
+  const env = loadSidebar();
+  env.sidebar.currentUser = { Id: 'user-1', Name: 'Ann' };
+  const tab = (name) => env.dom.groups['.tab-button'].find((b) => b.dataset.tab === name);
+  // Movies and Music show items, Series has none yet.
+  const shown = ['#moviesList .media-item', '#musicList .media-item'];
+  env.dom.document.querySelector = (selector) => (shown.includes(selector) ? {} : null);
+
+  for (const name of ['movies', 'series', 'music']) tab(name).click();
+
+  assert.deepEqual(
+    env.mediaCalls
+      .filter((call) => call.name.startsWith('load'))
+      .map((call) => [call.name, call.args[2].silent]),
+    [
+      ['loadMovies', true],
+      ['loadSeries', false],
+      ['loadMusic', true],
+    ]
+  );
+});
+
 // --- Controls -------------------------------------------------------------
 
 test('the page and account controls are wired up once at start', () => {

@@ -66,6 +66,8 @@ class FakeElement {
 
   set innerHTML(html) {
     this.html = html;
+    // As in a browser, the replaced children leave the element.
+    for (const child of this.children) child.parentNode = null;
     this.children = [];
     this.queried = new Map();
     if (!this.registry) return;
@@ -182,8 +184,12 @@ function createDocument() {
       return byId.get(id);
     },
     querySelectorAll: (selector) => [...walk(byId.values())].filter((el) => matches(el, selector)),
-    querySelector: (selector) =>
-      [...walk(byId.values())].find((el) => matches(el, selector)) || null,
+    querySelector(selector) {
+      // `#id .a`: within one element only.
+      const scoped = /^#([\w-]+) (.+)$/.exec(selector);
+      const elements = scoped ? walk(this.getElementById(scoped[1]).children) : walk(byId.values());
+      return [...elements].find((el) => matches(el, scoped ? scoped[2] : selector)) || null;
+    },
   };
 }
 
@@ -894,6 +900,104 @@ test('a page still loading when the filter changes is dropped', async () => {
   );
 });
 
+test('a quiet reload keeps the list on screen and reloads every page loaded so far', async () => {
+  const { client, document, http } = createClient();
+  const movie = (n) => ({ Id: `m${n}`, Name: `Movie ${n}`, Type: 'Movie' });
+  const movies = (from, to) => Array.from({ length: to - from }, (_, i) => movie(from + i));
+  document.getElementById('moviesFilterSelect').value = 'unwatched';
+  http.reply = (request) =>
+    Number(request.params.get('StartIndex')) === 0
+      ? { Items: movies(0, 50), TotalRecordCount: 60 }
+      : { Items: movies(50, 55), TotalRecordCount: 60 };
+  await client.loadMovies();
+  const list = document.getElementById('moviesList');
+  list.children.at(-1).click();
+  await flush();
+  assert.equal(list.children.length, 56, '55 movies and Load more');
+
+  http.reply = null;
+  const reload = client.loadMovies(0, null, { silent: true });
+  assert.equal(list.children.length, 56, 'no loading state while it is out');
+  const request = http.requests.at(-1);
+  assert.equal(request.params.get('StartIndex'), '0');
+  assert.equal(request.params.get('Limit'), '55');
+  assert.equal(request.params.get('IsPlayed'), 'false');
+
+  // Movie 3 was watched meanwhile, so the Unwatched filter leaves it out.
+  request.resolve({
+    Items: movies(0, 56).filter((item) => item.Id !== 'm3'),
+    TotalRecordCount: 59,
+  });
+  await reload;
+
+  const ids = list.children.map((el) => el.dataset.itemId);
+  assert.equal(ids.length, 56);
+  assert.ok(!ids.includes('m3'));
+  assert.equal(list.children.at(-1).textContent, 'Load more (55 of 59)');
+});
+
+test('a failed quiet reload keeps the list it had', async () => {
+  const { client, document, http } = createClient();
+  http.reply = () => ({ Items: [{ Id: 'm1', Name: 'Movie 1', Type: 'Movie' }] });
+  await client.loadMovies();
+
+  http.reply = () => {
+    throw new Error('offline');
+  };
+  await client.loadMovies(0, null, { silent: true });
+
+  assert.deepEqual(
+    document.getElementById('moviesList').children.map((el) => el.dataset.itemId),
+    ['m1']
+  );
+});
+
+test('a quiet reload leaves a list or page still loading to its own request', async () => {
+  const { client, document, http } = createClient();
+  const movie = (n) => ({ Id: `m${n}`, Name: `Movie ${n}`, Type: 'Movie' });
+
+  const loading = client.loadMovies();
+  await client.loadMovies(0, null, { silent: true });
+  assert.equal(http.requests.length, 1);
+  http.requests[0].resolve({ Items: [movie(1)], TotalRecordCount: 2 });
+  await loading;
+
+  // Had it taken the ticket and failed, Load more would stay at "Loading".
+  const list = document.getElementById('moviesList');
+  list.children.at(-1).click();
+  await client.loadMovies(0, null, { silent: true });
+  assert.equal(http.requests.length, 2);
+  http.requests[1].resolve({ Items: [movie(2)], TotalRecordCount: 2 });
+  await flush();
+  assert.deepEqual(
+    list.children.map((el) => el.dataset.itemId),
+    ['m1', 'm2']
+  );
+});
+
+test('a Load more reply after a quiet reload replaced the list is dropped', async () => {
+  const { client, document, http } = createClient();
+  const movie = (n) => ({ Id: `m${n}`, Name: `Movie ${n}`, Type: 'Movie' });
+  http.reply = () => ({ Items: [movie(1)], TotalRecordCount: 3 });
+  await client.loadMovies();
+  const list = document.getElementById('moviesList');
+
+  http.reply = null;
+  const reload = client.loadMovies(0, null, { silent: true });
+  list.children.at(-1).click();
+  const [, quiet, page] = http.requests;
+  quiet.resolve({ Items: [movie(1), movie(2)], TotalRecordCount: 3 });
+  await reload;
+  page.resolve({ Items: [movie(2)], TotalRecordCount: 3 });
+  await flush();
+
+  assert.deepEqual(
+    list.children.map((el) => el.dataset.itemId),
+    ['m1', 'm2', undefined]
+  );
+  assert.equal(list.children.at(-1).textContent, 'Load more (2 of 3)');
+});
+
 test('the home tab loads continue watching, next up and recent items', async () => {
   const { client, document, http, scrolls } = createClient();
   http.reply = byPath({
@@ -1014,9 +1118,11 @@ test('a refresh leaves a Home row that is still loading to its own request', asy
   assert.match(resume.innerHTML, /Failed to load/);
 });
 
-test('a refresh reloads nothing on other tabs or while signed out', async () => {
+test('a refresh reloads nothing on a tab without a list or while signed out', async () => {
   const { client, document, http } = createClient();
   showHomeTab(document, 'movies');
+  await client.refreshVisibleContent();
+  showHomeTab(document, 'search');
   await client.refreshVisibleContent();
   assert.equal(http.requests.length, 0);
 
@@ -1024,6 +1130,28 @@ test('a refresh reloads nothing on other tabs or while signed out', async () => 
   client.currentUser = null;
   await client.refreshVisibleContent();
   assert.equal(http.requests.length, 0);
+});
+
+test('a refresh on a library tab quietly reloads the list it shows', async () => {
+  const { client, document, http } = createClient();
+  http.reply = () => ({ Items: [{ Id: 'a1', Name: 'Album 1', Type: 'MusicAlbum' }] });
+  await client.loadMusic();
+  showHomeTab(document, 'music');
+  const list = document.getElementById('musicList');
+
+  http.reply = null;
+  const refreshed = client.refreshVisibleContent();
+  assert.equal(list.children[0].dataset.itemId, 'a1', 'no loading state while it is out');
+  const request = http.requests.at(-1);
+  assert.equal(request.params.get('StartIndex'), '0');
+  assert.equal(request.params.get('Limit'), '50');
+  request.resolve({ Items: [{ Id: 'a2', Name: 'Album 2', Type: 'MusicAlbum' }] });
+  await refreshed;
+
+  assert.deepEqual(
+    list.children.map((el) => el.dataset.itemId),
+    ['a2']
+  );
 });
 
 test('a refresh with a series open asks Next Up again and reloads its season in place', async () => {
