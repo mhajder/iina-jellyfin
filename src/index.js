@@ -609,6 +609,12 @@ function registerBrowserHandlers(view) {
       debugLog('Invalid open-external-url message - missing URL');
       return;
     }
+    // Only web pages: utils.open hands any URL to macOS, which would also
+    // open file:// paths and app URL schemes.
+    if (!/^https?:\/\//i.test(String(data.url))) {
+      debugLog(`Not opening a URL that is no web page: ${data.url}`);
+      return;
+    }
 
     debugLog(`Opening external URL: ${data.url}`);
     let opened = false;
