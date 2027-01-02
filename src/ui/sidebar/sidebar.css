@@ -2774,6 +2774,11 @@ body.auto-connecting .login-section {
     display: none;
   }
 
+  /* A folder or collection opens as a list, with no page to hold them */
+  .card.card-folder .card-tools {
+    display: flex;
+  }
+
   .card-poster .card-play {
     width: 34px;
     height: 34px;

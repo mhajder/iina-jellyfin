@@ -3673,6 +3673,17 @@ test('on a wide card only what plays by itself plays: a series opens, a folder i
   );
 });
 
+test('a folder card is marked, as its tools stay on the card in the slim sidebar', () => {
+  const { client } = createLibrariesClient();
+  const marked = (item, shape) =>
+    client.createMediaItemElement(item, shape).classList.contains('card-folder');
+
+  assert.equal(marked({ Id: 'b1', Name: 'Trilogy', Type: 'BoxSet' }, 'poster'), true);
+  assert.equal(marked(folder('f1', 'Summer'), 'landscape'), true);
+  assert.equal(marked({ Id: 'm1', Name: 'Movie', Type: 'Movie' }, 'poster'), false);
+  assert.equal(marked({ Id: 's1', Name: 'Talks', Type: 'Series', IsFolder: true }), false);
+});
+
 test('a channel and any other folder type open as folders, never as a video', async () => {
   const { client, http, posted } = createLibrariesClient();
   http.reply = () => ({ Items: [] });

@@ -1232,6 +1232,8 @@ window.createSidebarMediaMethods = function createSidebarMediaMethods(debugLog, 
       itemEl.className = `media-item card card-${shape}`;
       if (this.userDataValue(item, 'played')) itemEl.classList.add('is-played');
       if (shape === 'square' && item.Type === 'MusicArtist') itemEl.classList.add('card-round');
+      // A folder has no page to hold its tools, so its card always offers them.
+      if (opensAsFolder(item)) itemEl.classList.add('card-folder');
       itemEl.dataset.itemId = item.Id;
       itemEl.dataset.itemType = item.Type;
 
