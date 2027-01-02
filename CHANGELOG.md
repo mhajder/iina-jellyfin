@@ -1,5 +1,27 @@
 # Changelog
 
+## [0.12.0](https://github.com/mhajder/iina-jellyfin/compare/v0.11.0...v0.12.0) (2027-01-02)
+
+
+### 🚀 Features
+
+* **sidebar:** browse every library and its folders in a Libraries tab ([372d9ce](https://github.com/mhajder/iina-jellyfin/commit/372d9cef6fc4812cf11ce72033c900cd18a843ba)), refs [#178](https://github.com/mhajder/iina-jellyfin/issues/178)
+
+
+### 🐛 Bug Fixes
+
+* **sidebar:** keep the folder card buttons in the narrow sidebar ([a35a9e1](https://github.com/mhajder/iina-jellyfin/commit/a35a9e1d01c56e84a86dbb673ef90b41857d9886))
+
+
+### 📚 Documentation
+
+* add project instructions for coding agents ([ed22507](https://github.com/mhajder/iina-jellyfin/commit/ed225074faf937e0d9ad137a135d816abfecce60))
+
+
+### 📦 Build
+
+* **deps:** bump minimatch from 11.0.10 to 11.0.31 ([#177](https://github.com/mhajder/iina-jellyfin/issues/177)) ([0c514f1](https://github.com/mhajder/iina-jellyfin/commit/0c514f12456948f5e97e7cebf8a62fd92686a094))
+
 ## [0.11.0](https://github.com/mhajder/iina-jellyfin/compare/v0.10.1...v0.11.0) (2026-12-19)
 
 
