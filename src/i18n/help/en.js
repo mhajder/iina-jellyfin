@@ -20,7 +20,7 @@
     'Opening a Jellyfin link that contains an API key (such as a download link) also adds that server and signs you in, unless <strong>Sign in from Jellyfin links</strong> is turned off.',
   'help.browse.title': 'Browsing and playing',
   'help.browse.1':
-    'Continue Watching and Up Next cards play in one click. A movie, series or album opens its page first: press <strong>Play</strong> there, or click an episode or track to play it. Search, Continue Watching, your libraries, favorites and music albums are all in the browser; playing an album queues all of its tracks.',
+    'Continue Watching and Up Next cards play in one click. A movie, series or album opens its page first: press <strong>Play</strong> there, or click an episode or track to play it. Search, Continue Watching, your libraries, favorites and music albums are all in the browser; playing an album queues all of its tracks. <strong>Libraries</strong> lists every video and music library on the server, home videos included, and opens it folder by folder.',
   'help.browse.2':
     'By default each video opens in a new IINA window so you can keep browsing. Turn off <strong>Open media in a new IINA window</strong> to play in the current one.',
   'help.browse.3':

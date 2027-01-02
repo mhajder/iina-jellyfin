@@ -372,6 +372,7 @@ class JellyfinSidebar {
     tabButtons.forEach((button) => {
       button.addEventListener('click', () => {
         const tabName = button.dataset.tab;
+        const listShown = button.classList.contains('active') && !this.isDetailOpen();
         // A tab leaves any open page for its list.
         this.closeDetail({ restore: false });
         this.closeAccountPanel();
@@ -402,6 +403,11 @@ class JellyfinSidebar {
           this.loadSeries(0, null, { silent: shown('seriesList') });
         } else if (tabName === 'music' && this.currentUser) {
           this.loadMusic(0, null, { silent: shown('musicList') });
+        } else if (tabName === 'libraries' && this.currentUser) {
+          // The tab keeps the folder it was in; a click on it there leaves
+          // for the library list.
+          if (listShown) this.showLibraryList();
+          else this.loadLibraries(0, null, { silent: shown('librariesList') });
         } else if (tabName === 'search') {
           const input = document.getElementById('searchInput');
           input.focus();

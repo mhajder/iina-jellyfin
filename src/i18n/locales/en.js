@@ -152,6 +152,7 @@
   'sidebar.tab.movies': 'Movies',
   'sidebar.tab.series': 'Series',
   'sidebar.tab.music': 'Music',
+  'sidebar.tab.libraries': 'Libraries',
   'sidebar.tab.search': 'Search',
 
   'sidebar.home.continueWatching': 'Continue Watching',
@@ -191,6 +192,11 @@
   'sidebar.series.loading': 'Loading series...',
   'sidebar.series.none': 'No series found',
   'sidebar.series.failed': 'Failed to load series',
+  'sidebar.libraries.loading': 'Loading libraries...',
+  'sidebar.libraries.none': 'No libraries found',
+  'sidebar.libraries.failed': 'Failed to load libraries',
+  'sidebar.libraries.folderEmpty': 'Nothing to play in this folder',
+  'sidebar.libraries.folderFailed': 'Failed to open this folder',
 
   'sidebar.music.loading': 'Loading music...',
   'sidebar.music.failed': 'Failed to load music',

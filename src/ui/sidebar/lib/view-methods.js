@@ -314,9 +314,12 @@ window.createSidebarViewMethods = function createSidebarViewMethods(debugLog, t 
       this.pendingScroll = null;
     },
 
-    /** Back: to the page before, or to the list the page was opened from. */
+    /**
+     * Back: to the page before, or to the list the page was opened from. On
+     * the Libraries tab's list, to the folder above.
+     */
     goBack() {
-      if (!this.isDetailOpen()) return false;
+      if (!this.isDetailOpen()) return this.leaveFolder();
       const previous = (this.detailStack || []).pop();
       if (previous) {
         this.showDetail(previous.item, { scroll: previous.scroll });
@@ -418,7 +421,9 @@ window.createSidebarViewMethods = function createSidebarViewMethods(debugLog, t 
      * scroll buttons and the keyboard.
      */
     setupViewControls() {
-      document.getElementById('detailBackBtn').addEventListener('click', () => this.goBack());
+      ['detailBackBtn', 'libraryBackBtn'].forEach((id) => {
+        document.getElementById(id).addEventListener('click', () => this.goBack());
+      });
 
       document.getElementById('accountBtn').addEventListener('click', (e) => {
         e.stopPropagation();

@@ -18,6 +18,8 @@ const MEDIA_METHODS = [
   'loadMovies',
   'loadSeries',
   'loadMusic',
+  'loadLibraries',
+  'showLibraryList',
   'debounceSearch',
   'loadEpisodes',
   'playSelectedEpisode',
@@ -34,7 +36,13 @@ const MEDIA_METHODS = [
 
 // The detail page and account panel live in view-methods.js; the shell only
 // hands off to them, so they are recorded the same way.
-const VIEW_METHODS = ['setupViewControls', 'closeDetail', 'closeAccountPanel', 'renderAccount'];
+const VIEW_METHODS = [
+  'setupViewControls',
+  'isDetailOpen',
+  'closeDetail',
+  'closeAccountPanel',
+  'renderAccount',
+];
 
 const flush = () => new Promise((resolve) => setImmediate(resolve));
 
@@ -100,7 +108,7 @@ function createElement(id, { classes = [], dataset = {}, style = {} } = {}) {
   return element;
 }
 
-const TABS = ['home', 'movies', 'series', 'music', 'search'];
+const TABS = ['home', 'movies', 'series', 'music', 'libraries', 'search'];
 
 // The parts of index.html the shell wires up.
 function createDom(readyState) {
@@ -596,8 +604,32 @@ test('choosing a library tab while signed in loads it', () => {
 
   assert.deepEqual(
     env.mediaCallNames().filter((name) => name.startsWith('load')),
-    ['loadHomeTab', 'loadMovies', 'loadSeries', 'loadMusic']
+    ['loadHomeTab', 'loadMovies', 'loadSeries', 'loadMusic', 'loadLibraries']
   );
+});
+
+test('the Libraries tab keeps its folder, and a click on it there shows the library list', () => {
+  const env = loadSidebar();
+  env.sidebar.currentUser = { Id: 'user-1', Name: 'Ann' };
+  const tab = (name) => env.dom.groups['.tab-button'].find((b) => b.dataset.tab === name);
+  env.dom.document.querySelector = (selector) =>
+    selector === '#librariesList .media-item' ? {} : null;
+  const calls = () =>
+    env.mediaCalls
+      .filter((call) => ['loadLibraries', 'showLibraryList'].includes(call.name))
+      .map((call) => call.name);
+
+  tab('libraries').click();
+  assert.deepEqual(calls(), ['loadLibraries'], 'from another tab: the folder it was in');
+  assert.equal(env.mediaCalls.find((call) => call.name === 'loadLibraries').args[2].silent, true);
+
+  tab('libraries').click();
+  assert.deepEqual(calls(), ['loadLibraries', 'showLibraryList']);
+
+  // With a page open over the list, the tab goes back to that list.
+  env.sidebar.isDetailOpen = () => true;
+  tab('libraries').click();
+  assert.deepEqual(calls(), ['loadLibraries', 'showLibraryList', 'loadLibraries']);
 });
 
 test('choosing a library tab again quietly reloads the list it shows', () => {

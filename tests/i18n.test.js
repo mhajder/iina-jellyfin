@@ -122,6 +122,17 @@ test('every string the pages name exists in English', () => {
   }
 });
 
+test('a string with markup is shown as markup, not as plain text', () => {
+  for (const file of ['src/ui/sidebar/index.html', 'pref.html', 'help.html']) {
+    for (const key of usedKeys(file, [/data-i18n="([\w.]+)"/g])) {
+      for (const code of SUPPORTED_LOCALES) {
+        const text = { ...locales[code], ...help[code] }[key];
+        assert.doesNotMatch(text || '', /<\w/, `${file}: ${key} (${code})`);
+      }
+    }
+  }
+});
+
 test('every string the code asks for exists in English', () => {
   const files = [
     'src/index.js',

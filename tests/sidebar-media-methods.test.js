@@ -851,6 +851,22 @@ test('Open in Jellyfin uses the route of the server version, with the server id'
   );
 });
 
+test('Open in Jellyfin shows a library or folder as a list, a collection on its page', () => {
+  const { client } = createClient();
+  const url = (version, Type) => {
+    client.currentServer = { url: SERVER, version, jellyfinServerId: 'abc' };
+    return client.buildJellyfinWebUrl({ Id: 'f1', Type, IsFolder: true }).split('index.html')[1];
+  };
+
+  assert.equal(url('10.11.0', 'CollectionFolder'), '#/list?parentId=f1&serverId=abc');
+  assert.equal(url('12.0.0', 'Folder'), '#/list?parentId=f1&serverId=abc');
+  assert.equal(url('10.10.7', 'Folder'), '#/list.html?parentId=f1&serverId=abc');
+  assert.equal(url('10.8.13', 'Folder'), '#!/list.html?parentId=f1&serverId=abc');
+  for (const type of ['BoxSet', 'Season', 'Playlist', 'Series', 'MusicAlbum']) {
+    assert.equal(url('10.11.0', type), '#/details?id=f1&serverId=abc', type);
+  }
+});
+
 test('a long list is paged with a Load more button that appends the next page', async () => {
   const { client, document, http } = createClient();
   const movie = (n) => ({ Id: `m${n}`, Name: `Movie ${n}`, Type: 'Movie' });
@@ -3493,4 +3509,593 @@ test('a Home row scroll button moves the row most of its width that way', () => 
     { left: -850, behavior: 'smooth' },
     { left: 200, behavior: 'smooth' },
   ]);
+});
+
+// --- Libraries --------------------------------------------------------------
+
+const library = (id, name, collectionType) => ({
+  Id: id,
+  Name: name,
+  Type: 'CollectionFolder',
+  ...(collectionType ? { CollectionType: collectionType } : {}),
+  UserData: { IsFavorite: false, Played: false },
+});
+const folder = (id, name) => ({ Id: id, Name: name, Type: 'Folder', IsFolder: true });
+const clip = (id, extra = {}) => ({ Id: id, Name: `Clip ${id}`, Type: 'Video', ...extra });
+const ids = (list) => list.children.map((el) => el.dataset.itemId).filter(Boolean);
+
+// A client signed in with the Libraries tab on screen.
+function createLibrariesClient() {
+  const env = createClient();
+  const tab = env.document.getElementById('librariesTabButton');
+  tab.className = 'tab-button active';
+  tab.dataset.tab = 'libraries';
+  return { ...env, tab, list: env.document.getElementById('librariesList') };
+}
+
+test('the Libraries tab lists the libraries by name, without those nothing plays from', async () => {
+  const { client, document, http, list } = createLibrariesClient();
+  http.reply = byPath({
+    '/UserViews': {
+      Items: [
+        library('home', 'Family clips', 'homevideos'),
+        library('mixed', 'Archive'),
+        library('books', 'Manga', 'books'),
+        library('lists', 'Playlists', 'playlists'),
+        library('tv', 'Live TV', 'livetv'),
+      ],
+      TotalRecordCount: 5,
+    },
+  });
+
+  await client.loadLibraries();
+
+  assert.equal(http.requests[0].params.get('userId'), 'user-1');
+  assert.deepEqual(ids(list), ['home', 'mixed']);
+  assert.match(list.children[0].innerHTML, /Family clips/);
+  assert.equal(list.dataset.shape, 'landscape');
+  assert.doesNotMatch(list.children[0].innerHTML, /card-play-hint|media-toggle-btn/);
+  assert.equal(document.getElementById('libraryBackBtn').style.display ?? 'none', 'none');
+});
+
+test('a library opens as a folder: folders first, no photos or books, page by page', async () => {
+  const { client, document, http, list } = createLibrariesClient();
+  const clips = Array.from({ length: 49 }, (_, i) => clip(`v${i + 1}`));
+  const firstPage = ['f1', ...clips.map((item) => item.Id)];
+  http.reply = (request) => {
+    if (request.path === '/UserViews') return { Items: [library('home', 'Family', 'homevideos')] };
+    return Number(request.params.get('StartIndex')) === 0
+      ? { Items: [folder('f1', 'Summer'), ...clips], TotalRecordCount: 51 }
+      : { Items: [clip('v50')], TotalRecordCount: 51 };
+  };
+  await client.loadLibraries();
+
+  button(list.children[0], '.media-action-btn', 'select').click();
+  await flush();
+
+  const { path, params } = http.requests[1];
+  assert.equal(path, '/Items');
+  assert.equal(params.get('ParentId'), 'home');
+  assert.equal(params.get('SortBy'), 'IsFolder,SortName');
+  assert.equal(params.get('ExcludeItemTypes'), 'Photo,Book,AudioBook');
+  assert.equal(params.get('Recursive'), null, 'one level at a time');
+  assert.equal(document.getElementById('librariesTitle').textContent, 'Family');
+  assert.equal(document.getElementById('libraryBackBtn').style.display, '');
+  assert.deepEqual(ids(list), firstPage);
+
+  list.children.at(-1).click();
+  await flush();
+
+  assert.equal(http.requests[2].params.get('ParentId'), 'home');
+  assert.equal(http.requests[2].params.get('StartIndex'), '50');
+  assert.deepEqual(ids(list), [...firstPage, 'v50']);
+});
+
+test('photos dropped from a page after it was cut do not end or shift the paging', async () => {
+  const { client, http, list } = createLibrariesClient();
+  // As Jellyfin 10.11.0 answers: the page first, then without its photos.
+  const all = Array.from({ length: 120 }, (_, i) => (i === 60 || i === 110 ? clip(`v${i}`) : null));
+  http.reply = ({ params }) => {
+    const start = Number(params.get('StartIndex'));
+    const page = all.slice(start, start + Number(params.get('Limit')));
+    return { Items: page.filter(Boolean), TotalRecordCount: all.length };
+  };
+
+  await client.openFolder(folder('f1', 'Holiday'));
+  await flush();
+  assert.deepEqual(ids(list), ['v60'], 'a first page of photos only loads the next');
+
+  list.children.at(-1).click();
+  await flush();
+  assert.deepEqual(
+    http.requests.map((request) => request.params.get('StartIndex')),
+    ['0', '50', '100']
+  );
+  assert.deepEqual(ids(list), ['v60', 'v110']);
+
+  all.fill(null);
+  await client.loadLibraries();
+  await flush();
+  assert.match(list.innerHTML, /Nothing to play in this folder/);
+});
+
+test('a collection keeps the order the server gives it', async () => {
+  const { client, http } = createLibrariesClient();
+  http.reply = () => ({ Items: [], TotalRecordCount: 0 });
+
+  await client.openFolder({ Id: 'b1', Name: 'Trilogy', Type: 'BoxSet', IsFolder: true });
+
+  assert.equal(http.requests[0].params.get('ParentId'), 'b1');
+  assert.equal(http.requests[0].params.get('SortBy'), null);
+  assert.equal(http.requests[0].params.get('SortOrder'), null);
+});
+
+test('a home video plays from its wide card, and its name opens its page', async () => {
+  const { client, document, http, posted, list } = createLibrariesClient();
+  client.libraryPath = [{ item: folder('f1', 'Summer'), scroll: 0, loaded: 1 }];
+  http.reply = (request) =>
+    request.path === '/Items'
+      ? { Items: [clip('v1', { PrimaryImageAspectRatio: 16 / 9 })], TotalRecordCount: 1 }
+      : clip('v1');
+  await client.loadLibraries();
+
+  button(list.children[0], '.media-action-btn', 'select').click();
+  const played = posted.filter((message) => message.name === 'play-media');
+  assert.deepEqual(played[0].data, { streamUrl: streamUrl('Videos', 'v1'), title: 'Clip v1' });
+
+  button(list.children[0], '.media-action-btn', 'page').click();
+  assert.equal(document.getElementById('detailView').style.display, 'block');
+  assert.equal(client.detailItem.Id, 'v1');
+});
+
+test('on a wide card only what plays by itself plays: a series opens, a folder is entered', async () => {
+  const { client, http, posted } = createLibrariesClient();
+  http.reply = () => ({ Items: [] });
+  const opened = [];
+  client.openDetail = (item) => opened.push(item.Id);
+  const click = (item) =>
+    button(client.createMediaItemElement(item, 'landscape'), '.media-action-btn', 'select').click();
+
+  click({ Id: 's1', Name: 'Talks', Type: 'Series' });
+  for (const Type of ['Folder', 'BoxSet', 'PhotoAlbum', 'Season']) {
+    click({ Id: Type, Name: Type, Type });
+  }
+  await flush();
+
+  assert.deepEqual(opened, ['s1']);
+  assert.deepEqual(
+    plain(client.libraryPath).map((entry) => entry.item.Id),
+    ['Folder', 'BoxSet', 'PhotoAlbum', 'Season']
+  );
+  assert.deepEqual(
+    posted.filter((message) => message.name === 'play-media'),
+    []
+  );
+});
+
+test('a channel and any other folder type open as folders, never as a video', async () => {
+  const { client, http, posted } = createLibrariesClient();
+  http.reply = () => ({ Items: [] });
+  const channel = { Id: 'c1', Name: 'Trailers', Type: 'Channel', IsFolder: true, UserData: {} };
+  const card = client.createMediaItemElement(channel, 'landscape');
+  assert.doesNotMatch(card.innerHTML, /media-toggle-btn/);
+
+  button(card, '.media-action-btn', 'select').click();
+  client.selectMediaItem({ Id: 'p1', Name: 'Mix', Type: 'Playlist', IsFolder: true });
+  await flush();
+
+  assert.deepEqual(
+    plain(client.libraryPath).map((entry) => entry.item.Id),
+    ['c1', 'p1']
+  );
+  assert.deepEqual(
+    posted.filter((message) => message.name === 'play-media'),
+    []
+  );
+});
+
+test('a song on a wide card plays from its name too, as it has no page', () => {
+  const { client, posted } = createLibrariesClient();
+  const opened = [];
+  client.openDetail = (item) => opened.push(item.Id);
+  const card = client.createMediaItemElement(
+    { Id: 'a1', Name: 'Song', Type: 'Audio' },
+    'landscape'
+  );
+
+  assert.doesNotMatch(card.innerHTML, /data-action="page"/);
+  card.click();
+
+  assert.deepEqual(opened, []);
+  assert.equal(posted.filter((message) => message.name === 'play-media').length, 1);
+});
+
+test('a folder hides episodes without a file but keeps a season without a folder', async () => {
+  const { client, http, list } = createLibrariesClient();
+  http.reply = () => ({
+    Items: [
+      { Id: 's1', Name: 'Season 1', Type: 'Season', IsFolder: true, LocationType: 'Virtual' },
+      { Id: 'e1', Name: 'Missing', Type: 'Episode', LocationType: 'Virtual' },
+      { Id: 'e2', Name: 'Pilot', Type: 'Episode', LocationType: 'FileSystem' },
+    ],
+    TotalRecordCount: 3,
+  });
+
+  await client.openFolder({ Id: 'b1', Name: 'Collection', Type: 'BoxSet' });
+
+  assert.deepEqual(ids(list), ['s1', 'e2']);
+});
+
+test('a folder takes the card shape of its artwork', () => {
+  const { client } = createClient();
+  const art = (Type, PrimaryImageAspectRatio) => ({ Type, PrimaryImageAspectRatio });
+
+  assert.equal(client.folderShape([]), 'landscape');
+  assert.equal(client.folderShape([art('Folder'), art('Video')]), 'landscape');
+  assert.equal(
+    client.folderShape([art('Movie', 0.67), art('Movie', 0.67), art('Folder')]),
+    'poster'
+  );
+  assert.equal(client.folderShape([art('Movie', 1.78), art('Movie', 0.67)]), 'landscape');
+  assert.equal(client.folderShape([art('MusicArtist'), art('MusicAlbum', 1)]), 'square');
+});
+
+test('Back goes up one folder at a time, to the place and the items it had', async () => {
+  const { client, document, http, scrolls, window, tab, list } = createLibrariesClient();
+  http.reply = (request) =>
+    request.path === '/UserViews'
+      ? { Items: [library('lib', 'Archive')] }
+      : { Items: [folder('f1', 'Shows')], TotalRecordCount: 1 };
+  await client.loadLibraries();
+  await client.openFolder(library('lib', 'Archive'));
+  client.loadedCounts.librariesList = 150;
+  window.scrollY = 900;
+  await client.openFolder(folder('f1', 'Shows'));
+  assert.equal(document.getElementById('librariesTitle').textContent, 'Shows');
+
+  assert.equal(client.goBack(), true);
+  await flush();
+  const request = http.requests.at(-1);
+  assert.equal(request.params.get('ParentId'), 'lib');
+  assert.equal(request.params.get('Limit'), '150');
+  assert.equal(scrolls.at(-1).top, 900);
+  assert.equal(document.getElementById('librariesTitle').textContent, 'Archive');
+
+  // Another tab on screen: Back there must not move the folder.
+  tab.dataset.tab = 'movies';
+  assert.equal(client.goBack(), false);
+  tab.dataset.tab = 'libraries';
+
+  assert.equal(client.goBack(), true);
+  await flush();
+  assert.equal(http.requests.at(-1).path, '/UserViews');
+  assert.equal(document.getElementById('librariesTitle').textContent, 'Libraries');
+  assert.equal(document.getElementById('libraryBackBtn').style.display, 'none');
+  assert.deepEqual(ids(list), ['lib']);
+  assert.equal(client.goBack(), false, 'nothing above the library list');
+});
+
+test('a collection chosen among the movies opens in the Libraries tab, and Back returns', async () => {
+  const { client, document, http, scrolls, window, tab, list } = createLibrariesClient();
+  http.reply = (request) =>
+    request.path === '/UserViews'
+      ? { Items: [library('lib', 'Archive')] }
+      : { Items: [clip('v1')], TotalRecordCount: 1 };
+  await client.openFolder(folder('f1', 'Left open'));
+  tab.classList.remove('active');
+  const movies = document.getElementById('moviesTabButton');
+  movies.className = 'tab-button active';
+  movies.dataset.tab = 'movies';
+  // As the shell does: the tab is shown and loads its list.
+  let silent;
+  tab.addEventListener('click', () => {
+    movies.classList.remove('active');
+    tab.classList.add('active');
+    silent = Boolean(document.querySelector('#librariesList .media-item'));
+    client.loadLibraries(0, null, { silent });
+  });
+  movies.addEventListener('click', () => {
+    tab.classList.remove('active');
+    movies.classList.add('active');
+    client.scrollToTop();
+  });
+
+  window.scrollY = 700;
+  client.selectMediaItem({ Id: 'b1', Name: 'Trilogy', Type: 'BoxSet', IsFolder: true });
+  await flush();
+
+  assert.equal(tab.classList.contains('active'), true);
+  assert.equal(silent, false);
+  assert.equal(http.requests.at(-1).params.get('ParentId'), 'b1');
+  assert.equal(document.getElementById('librariesTitle').textContent, 'Trilogy');
+  assert.deepEqual(ids(list), ['v1']);
+
+  // A folder inside it still goes back to the collection first.
+  window.scrollY = 0;
+  await client.openFolder(folder('f2', 'Extras'));
+  assert.equal(client.goBack(), true);
+  await flush();
+  assert.equal(document.getElementById('librariesTitle').textContent, 'Trilogy');
+
+  // Back while the folder reloads: its reply must not fill the library list.
+  http.reply = null;
+  const reload = client.loadLibraries(0, null, { silent: true });
+  assert.equal(client.goBack(), true);
+  http.requests.at(-1).resolve({ Items: [clip('v1')], TotalRecordCount: 1 });
+  await reload;
+
+  assert.equal(movies.classList.contains('active'), true);
+  assert.equal(scrolls.at(-1).top, 700, 'where the movies were left');
+  assert.deepEqual(ids(list), []);
+  assert.equal(client.openLibraryFolder(), null);
+  assert.equal(client.goBack(), false);
+});
+
+test('Back leaves the focus alone when it moved on while the list loaded', async () => {
+  const { client, document, http, list } = createLibrariesClient();
+  http.reply = () => ({ Items: [library('lib', 'Archive')] });
+  await client.loadLibraries();
+  let focused = 0;
+  const restore = () => {
+    list.children[0].querySelector('.card-main').focus = () => focused++;
+    client.restoreLibraryPlace(list, { item: library('lib', 'Archive'), scroll: 0 });
+  };
+
+  document.activeElement = document.getElementById('username');
+  restore();
+  assert.equal(focused, 0);
+
+  document.activeElement = document.getElementById('libraryBackBtn');
+  restore();
+  assert.equal(focused, 1);
+});
+
+test('a slow reply for a folder already left is dropped', async () => {
+  const { client, http, list } = createLibrariesClient();
+  const slow = client.openFolder(folder('f1', 'Slow'));
+  client.goBack();
+  const [folderRequest, viewsRequest] = http.requests;
+
+  viewsRequest.resolve({ Items: [library('lib', 'Archive')] });
+  await flush();
+  folderRequest.resolve({ Items: [clip('v1')], TotalRecordCount: 1 });
+  await slow;
+
+  assert.deepEqual(ids(list), ['lib']);
+});
+
+test('the library list and a folder say when they are empty or failed', async () => {
+  const { client, http, list } = createLibrariesClient();
+  http.reply = () => ({ Items: [library('b', 'Books', 'books')], TotalRecordCount: 1 });
+  await client.loadLibraries();
+  assert.match(list.innerHTML, /No libraries found/);
+
+  http.reply = () => ({ Items: [], TotalRecordCount: 0 });
+  await client.openFolder(folder('f1', 'Photos only'));
+  assert.match(list.innerHTML, /Nothing to play in this folder/);
+
+  http.reply = () => {
+    throw new Error('offline');
+  };
+  await client.loadLibraries();
+  assert.match(list.innerHTML, /Failed to open this folder/);
+
+  // An error answer is not an empty list.
+  client.libraryPath = [];
+  client.getHttpClient = () => ({ get: async () => ({ status: 404, data: '' }) });
+  await client.loadLibraries();
+  assert.match(list.innerHTML, /Failed to load libraries/);
+});
+
+test('looking at the browser again quietly reloads the open folder', async () => {
+  const { client, http, list } = createLibrariesClient();
+  http.reply = () => ({ Items: [clip('v1')], TotalRecordCount: 1 });
+  await client.openFolder(folder('f1', 'Summer'));
+  http.reply = null;
+
+  const refreshed = client.refreshVisibleContent();
+  assert.deepEqual(ids(list), ['v1'], 'the list stays while it reloads');
+  assert.equal(http.requests.at(-1).params.get('ParentId'), 'f1');
+  http.requests.at(-1).resolve({ Items: [clip('v1'), clip('v2')], TotalRecordCount: 2 });
+  await refreshed;
+
+  assert.deepEqual(ids(list), ['v1', 'v2']);
+});
+
+test('the library list replaces the open folder, and signing out forgets it', async () => {
+  const { client, document, http, list } = createLibrariesClient();
+  http.reply = (request) =>
+    request.path === '/UserViews'
+      ? { Items: [library('lib', 'Archive')] }
+      : { Items: [clip('v1')] };
+  await client.openFolder(folder('f1', 'Summer'));
+
+  await client.showLibraryList();
+  assert.deepEqual(ids(list), ['lib']);
+
+  await client.openFolder(folder('f1', 'Summer'));
+  client.clearAllMediaContent();
+  assert.equal(client.openLibraryFolder(), null);
+  assert.equal(list.innerHTML, '');
+  assert.equal(document.getElementById('librariesTitle').textContent, 'Libraries');
+});
+
+test('the Libraries tab clicked on its list reloads it in place', async () => {
+  const { client, http, list } = createLibrariesClient();
+  http.reply = () => ({ Items: [library('lib', 'Archive')] });
+  await client.showLibraryList();
+  http.reply = null;
+
+  const reloaded = client.showLibraryList();
+  assert.deepEqual(ids(list), ['lib'], 'the list stays while it reloads');
+  http.requests.at(-1).resolve({ Items: [library('lib', 'Archive'), library('new', 'Trips')] });
+  await reloaded;
+
+  assert.deepEqual(ids(list), ['lib', 'new']);
+});
+
+test('libraries are not requested when signed out', async () => {
+  const { client, http } = createLibrariesClient();
+  client.currentUser = null;
+  await client.loadLibraries();
+  client.currentUser = { Id: 'user-1', Name: 'Ann' };
+  client.currentServer = null;
+  await client.loadLibraries();
+
+  assert.equal(http.requests.length, 0);
+});
+
+test('a quiet reload leaves a folder that is still loading to load', async () => {
+  const { client, http, list } = createLibrariesClient();
+  const opening = client.openFolder(folder('f1', 'Summer'));
+
+  // Not awaited: a request made by mistake would never be answered.
+  client.loadLibraries(0, null, { silent: true });
+  assert.equal(http.requests.length, 1);
+
+  http.requests[0].resolve({ Items: [clip('v1')], TotalRecordCount: 1 });
+  await opening;
+  assert.deepEqual(ids(list), ['v1']);
+});
+
+test('a quiet reload waiting for the mouse is dropped once a folder is opened', async () => {
+  const { client, http, list } = createLibrariesClient();
+  http.reply = (request) =>
+    request.path === '/UserViews'
+      ? { Items: [library('lib', 'Archive')] }
+      : { Items: [clip('v1')], TotalRecordCount: 1 };
+  await client.loadLibraries();
+  let release;
+  client.whenPointerReleased = () => new Promise((resolve) => (release = resolve));
+
+  const reload = client.loadLibraries(0, null, { silent: true });
+  await flush();
+  // The click that held the button opens a folder before the reload renders.
+  await client.openFolder(library('lib', 'Archive'));
+  release();
+  await reload;
+
+  assert.deepEqual(ids(list), ['v1']);
+});
+
+test('a failed quiet reload keeps the folder as it was', async () => {
+  const { client, http, list } = createLibrariesClient();
+  http.reply = () => ({ Items: [clip('v1')], TotalRecordCount: 1 });
+  await client.openFolder(folder('f1', 'Summer'));
+  http.reply = () => {
+    throw new Error('offline');
+  };
+
+  await client.loadLibraries(0, null, { silent: true });
+
+  assert.deepEqual(ids(list), ['v1']);
+  assert.equal(client.isLoadPending('libraries'), false, 'the next reload is not held up');
+});
+
+test('a late failure of a folder already left does not replace the list', async () => {
+  const { client, http, list } = createLibrariesClient();
+  const slow = client.openFolder(folder('f1', 'Slow'));
+  client.goBack();
+  const [folderRequest, viewsRequest] = http.requests;
+  viewsRequest.resolve({ Items: [library('lib', 'Archive')] });
+  await flush();
+
+  folderRequest.reject(new Error('timeout'));
+  await slow;
+
+  assert.deepEqual(ids(list), ['lib']);
+});
+
+test('a failed Load more in a folder keeps its items and can be tried again', async () => {
+  const { client, http, list } = createLibrariesClient();
+  const clips = Array.from({ length: 50 }, (_, i) => clip(`v${i}`));
+  http.reply = (request) => {
+    if (request.params.get('StartIndex') !== '0') throw new Error('offline');
+    return { Items: clips, TotalRecordCount: 51 };
+  };
+  await client.openFolder(folder('f1', 'Summer'));
+
+  const more = list.children.at(-1);
+  more.click();
+  await flush();
+  assert.equal(ids(list).length, 50);
+  assert.match(more.textContent, /Failed to load more/);
+
+  http.reply = () => ({ Items: [clip('last')], TotalRecordCount: 51 });
+  more.click();
+  await flush();
+  assert.equal(http.requests.at(-1).params.get('StartIndex'), '50');
+  assert.equal(ids(list).length, 51);
+  assert.equal(ids(list).at(-1), 'last');
+});
+
+test('an answer without items shows an empty folder', async () => {
+  const { client, http, list } = createLibrariesClient();
+  http.reply = () => null;
+  await client.openFolder(folder('f1', 'Summer'));
+  assert.match(list.innerHTML, /Nothing to play in this folder/);
+});
+
+test('a folder needs an id to open, and one without a name still gets a title', async () => {
+  const { client, document, http } = createLibrariesClient();
+  http.reply = () => ({ Items: [], TotalRecordCount: 0 });
+  client.openFolder(null);
+  client.openFolder({ Name: 'No id', Type: 'Folder' });
+  assert.equal(client.openLibraryFolder(), null);
+  assert.equal(http.requests.length, 0);
+
+  await client.openFolder({ Id: 'f1', Type: 'Folder' });
+  assert.equal(document.getElementById('librariesTitle').textContent, 'Unknown Title');
+});
+
+test('the keyboard goes to Back in a folder, and to its card after the Back button', async () => {
+  const { client, document, http, list } = createLibrariesClient();
+  http.reply = (request) =>
+    request.path === '/UserViews'
+      ? { Items: [library('a', 'Archive'), library('b', 'Trips')] }
+      : { Items: [clip('v1')], TotalRecordCount: 1 };
+  client.setupViewControls();
+  const back = document.getElementById('libraryBackBtn');
+  back.focus = () => (document.activeElement = back);
+  // Cards take focus once drawn, as they do on the page.
+  const focused = [];
+  const render = client.renderMediaList;
+  client.renderMediaList = function (...args) {
+    render.apply(this, args);
+    for (const card of list.children) {
+      const main = card.querySelector('.card-main');
+      if (main) main.focus = () => focused.push(card.dataset.itemId);
+    }
+  };
+  await client.loadLibraries();
+
+  await client.openFolder(library('b', 'Trips'));
+  assert.equal(document.activeElement, back);
+
+  back.click();
+  await flush();
+  assert.equal(client.openLibraryFolder(), null);
+  assert.deepEqual(focused, ['b']);
+});
+
+test('a list that arrives after another tab or a page was opened does not scroll it', async () => {
+  for (const moveOn of [
+    ({ tab }) => (tab.dataset.tab = 'movies'),
+    ({ client }) => (client.isDetailOpen = () => true),
+    ({ tab }) => tab.classList.remove('active'),
+  ]) {
+    const env = createLibrariesClient();
+    const { client, http, scrolls, window, list } = env;
+    window.scrollY = 400;
+    client.openFolder(folder('f1', 'Summer'));
+    client.goBack();
+    scrolls.length = 0;
+    moveOn(env);
+
+    http.requests.at(-1).resolve({ Items: [library('lib', 'Archive')] });
+    await flush();
+
+    assert.deepEqual(ids(list), ['lib']);
+    assert.deepEqual(scrolls, []);
+  }
 });

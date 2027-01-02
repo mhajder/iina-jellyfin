@@ -2,7 +2,12 @@ window.createSidebarMediaMethods = function createSidebarMediaMethods(debugLog, 
   // Items per request in the paged lists (movies, series, music)
   const PAGE_SIZE = 50;
   // The library tabs and the method that loads each one's list
-  const LIBRARY_LOADERS = { movies: 'loadMovies', series: 'loadSeries', music: 'loadMusic' };
+  const LIBRARY_LOADERS = {
+    movies: 'loadMovies',
+    series: 'loadSeries',
+    music: 'loadMusic',
+    libraries: 'loadLibraries',
+  };
 
   // How long a failed Watched or Favorite toggle stays red
   const USER_DATA_FAILURE_MS = 2000;
@@ -24,6 +29,21 @@ window.createSidebarMediaMethods = function createSidebarMediaMethods(debugLog, 
   const hasNumber = (value) => value !== undefined && value !== null;
   // Types that play by themselves; the rest open a page or a list.
   const PLAYABLE_TYPES = ['Movie', 'Episode', 'Video', 'Audio', 'MusicVideo'];
+  // A library itself (a channel is listed as one), and everything the
+  // Libraries tab opens as a folder.
+  const LIBRARY_TYPES = ['CollectionFolder', 'UserView', 'Channel'];
+  const FOLDER_TYPES = [...LIBRARY_TYPES, 'Folder', 'PhotoAlbum', 'Season', 'BoxSet'];
+  // What Jellyfin also calls a folder, but has a page of its own here.
+  const PAGE_TYPES = ['Series', 'MusicAlbum', 'MusicArtist'];
+  const opensAsFolder = (item) =>
+    FOLDER_TYPES.includes(item.Type) || (item.IsFolder === true && !PAGE_TYPES.includes(item.Type));
+  // Folders whose details page in Jellyfin's web client lists what is in them.
+  const WEB_DETAILS_FOLDERS = ['Season', 'BoxSet', 'Playlist'];
+  // Folders with an order of their own, which the server applies unasked.
+  const ORDERED_FOLDERS = ['BoxSet', 'Playlist'];
+  // Libraries with nothing this browser can play, and such items elsewhere.
+  const HIDDEN_LIBRARIES = ['books', 'playlists', 'livetv'];
+  const HIDDEN_ITEM_TYPES = ['Photo', 'Book', 'AudioBook'];
 
   return {
     /**
@@ -181,6 +201,7 @@ window.createSidebarMediaMethods = function createSidebarMediaMethods(debugLog, 
         'moviesList',
         'seriesList',
         'musicList',
+        'librariesList',
         'searchResults',
         'artistAlbumsList',
       ];
@@ -188,6 +209,10 @@ window.createSidebarMediaMethods = function createSidebarMediaMethods(debugLog, 
         const el = document.getElementById(id);
         if (el) el.innerHTML = '';
       }
+
+      // The open folder belongs to the previous server.
+      this.libraryPath = [];
+      this.renderLibraryHead();
 
       // Clear search input
       const searchInput = document.getElementById('searchInput');
@@ -474,6 +499,222 @@ window.createSidebarMediaMethods = function createSidebarMediaMethods(debugLog, 
     },
 
     /**
+     * The Libraries tab: the account's libraries by name or, in a library,
+     * one page of the open folder. Page 1 replaces the list; later pages come
+     * from "Load more". `silent` reloads the list in place, as loadLibraryPage
+     * does. `restore` is the libraryPath entry Back has just left: the list
+     * returns with as many items as it had, scrolled to where it was.
+     */
+    async loadLibraries(startIndex = 0, button = null, { silent = false, restore = null } = {}) {
+      if (!this.currentServer || !this.currentUser) return;
+
+      if (silent && this.isLoadPending('libraries')) return;
+
+      const container = document.getElementById('librariesList');
+      const folder = this.openLibraryFolder();
+      const text = folder
+        ? {
+            loading: 'sidebar.loading',
+            none: 'sidebar.libraries.folderEmpty',
+            failed: 'sidebar.libraries.folderFailed',
+          }
+        : {
+            loading: 'sidebar.libraries.loading',
+            none: 'sidebar.libraries.none',
+            failed: 'sidebar.libraries.failed',
+          };
+      if (!button && !silent) container.innerHTML = state('loading', text.loading);
+      const requestId = this.pageRequestId('libraries', button, { silent });
+
+      try {
+        const params = new URLSearchParams({ userId: this.currentUser.Id });
+        let limit = PAGE_SIZE;
+        if (folder) {
+          if (silent) limit = this.quietPageLimit(container);
+          else if (restore) limit = Math.max(PAGE_SIZE, restore.loaded);
+          const query = {
+            ParentId: folder.Id,
+            ...(ORDERED_FOLDERS.includes(folder.Type)
+              ? {}
+              : { SortBy: 'IsFolder,SortName', SortOrder: 'Ascending' }),
+            ExcludeItemTypes: HIDDEN_ITEM_TYPES.join(','),
+            Fields:
+              'Overview,UserData,RunTimeTicks,ProductionYear,ImageTags,BackdropImageTags,PrimaryImageAspectRatio',
+            EnableImageTypes: 'Primary,Backdrop,Thumb',
+            StartIndex: startIndex,
+            Limit: limit,
+          };
+          Object.entries(query).forEach(([key, value]) => params.append(key, value));
+        }
+
+        const response = await this.getHttpClient().get(
+          `${this.currentServer.url}/${folder ? 'Items' : 'UserViews'}?${params.toString()}`,
+          {
+            headers: {
+              Authorization: this.buildAuthorizationHeader(this.currentServer.accessToken),
+            },
+          }
+        );
+
+        if (!this.isLatestRequest('libraries', requestId)) return;
+        // An error page is not an empty folder.
+        if (response.status >= 400) throw new Error(`status ${response.status}`);
+        if (silent && !(await this.mayRenderQuietly('libraries', requestId))) return;
+        this.settleLoad('libraries', requestId);
+
+        const items = (response.data && response.data.Items) || [];
+        if (startIndex === 0) {
+          container.dataset.shape = folder ? this.folderShape(items) : 'landscape';
+        }
+        this.renderPage(container, response, {
+          startIndex,
+          button,
+          limit: folder ? limit : 0,
+          emptyHtml: state('empty-state', text.none),
+          // An episode the server knows of but has no file for cannot play. A
+          // season without a folder on disk is virtual too, with real episodes.
+          filter: folder
+            ? (item) => item.LocationType !== 'Virtual' || opensAsFolder(item)
+            : (library) => !HIDDEN_LIBRARIES.includes(library.CollectionType),
+          render: (visible, append) => this.renderMediaList(visible, container, { append }),
+          loadMore: (next, nextButton) => this.loadLibraries(next, nextButton),
+        });
+        if (restore) this.restoreLibraryPlace(container, restore);
+      } catch (error) {
+        debugLog('Error loading libraries:', error);
+        this.settleLoad('libraries', requestId);
+        // A quiet reload keeps the list it had rather than an error.
+        if (!this.isLatestRequest('libraries', requestId) || silent) return;
+        this.pageFailed(container, button, state('error', text.failed));
+      }
+    },
+
+    /** The folder open in the Libraries tab, or null on the library list. */
+    openLibraryFolder() {
+      const path = this.libraryPath || [];
+      return path.length > 0 ? path[path.length - 1].item : null;
+    },
+
+    /**
+     * The card shape that suits a folder, by its first page: covers for
+     * music, posters when most of the artwork is upright, else wide cards, as
+     * home videos have stills or no artwork at all.
+     */
+    folderShape(items) {
+      const page = items.slice(0, PAGE_SIZE);
+      const music = page.filter((item) =>
+        ['MusicAlbum', 'MusicArtist', 'Audio'].includes(item.Type)
+      );
+      if (music.length > page.length / 2) return 'square';
+      const ratios = page.map((item) => item.PrimaryImageAspectRatio).filter((ratio) => ratio > 0);
+      const upright = ratios.filter((ratio) => ratio < 1);
+      return upright.length > ratios.length / 2 ? 'poster' : 'landscape';
+    },
+
+    /**
+     * Open a library or a folder in the Libraries tab. One chosen elsewhere
+     * (a collection Jellyfin lists among the movies) switches to that tab, in
+     * place of a folder left open there, and Back returns where it came from.
+     */
+    openFolder(item) {
+      if (!item || !item.Id) return;
+      const focusBack = () => {
+        // The card that had focus is gone; the folder starts at Back.
+        const back = document.getElementById('libraryBackBtn');
+        if (back && typeof back.focus === 'function') back.focus({ preventScroll: true });
+      };
+      const activeTab = document.querySelector('.tab-button.active');
+      if (activeTab && activeTab.dataset.tab !== 'libraries') {
+        const fromTab = activeTab.dataset.tab;
+        this.libraryPath = [{ item, scroll: window.scrollY || 0, loaded: 0, fromTab }];
+        this.renderLibraryHead();
+        // Emptied, so the tab loads the folder rather than quietly reloading
+        // the list it showed before.
+        document.getElementById('librariesList').innerHTML = '';
+        this.showTab('libraries');
+        focusBack();
+        return;
+      }
+      const loaded = (this.loadedCounts && this.loadedCounts.librariesList) || 0;
+      this.libraryPath = [
+        ...(this.libraryPath || []),
+        // Where the list it opens from was, for Back.
+        { item, scroll: window.scrollY || 0, loaded },
+      ];
+      this.renderLibraryHead();
+      this.scrollToTop();
+      focusBack();
+      return this.loadLibraries();
+    },
+
+    /**
+     * Back from a folder to the one it is in, to the library list, or to the
+     * tab it was opened from. False when there is no folder to leave or
+     * another tab is shown.
+     */
+    leaveFolder() {
+      const activeTab = document.querySelector('.tab-button.active');
+      if (!activeTab || activeTab.dataset.tab !== 'libraries' || !this.openLibraryFolder()) {
+        return false;
+      }
+      const left = this.libraryPath[this.libraryPath.length - 1];
+      this.libraryPath = this.libraryPath.slice(0, -1);
+      this.renderLibraryHead();
+      if (left.fromTab) {
+        // The Libraries tab starts from its list next time, so neither the
+        // folder's items nor a reply still on its way may stay behind.
+        this.nextRequestId('libraries');
+        document.getElementById('librariesList').innerHTML = '';
+        this.showTab(left.fromTab);
+        // That tab's list is still there and reloads in place.
+        window.scrollTo({ top: left.scroll, behavior: 'instant' });
+        return true;
+      }
+      this.loadLibraries(0, null, { restore: left });
+      return true;
+    },
+
+    /** Scroll back to where the list was and return focus to the folder left. */
+    restoreLibraryPlace(container, { item, scroll }) {
+      // A page opened, or another tab chosen, while the list was loading.
+      const activeTab = document.querySelector('.tab-button.active');
+      if (!activeTab || activeTab.dataset.tab !== 'libraries' || this.isDetailOpen()) return;
+      window.scrollTo({ top: scroll, behavior: 'instant' });
+      // Focus moved on meanwhile (the sign-in form, say) stays where it is.
+      const focused = document.activeElement;
+      if (focused && focused !== document.body && focused.id !== 'libraryBackBtn') return;
+      const card = Array.from(container.children).find(
+        (child) => child.dataset && child.dataset.itemId === item.Id
+      );
+      const main = card && card.querySelector('.card-main');
+      if (main && typeof main.focus === 'function') main.focus({ preventScroll: true });
+    },
+
+    /** The Libraries tab clicked while it is shown: back to the library list. */
+    showLibraryList() {
+      if (this.openLibraryFolder()) {
+        this.libraryPath = [];
+        this.renderLibraryHead();
+        return this.loadLibraries();
+      }
+      const shown = Boolean(document.querySelector('#librariesList .media-item'));
+      return this.loadLibraries(0, null, { silent: shown });
+    },
+
+    /** The Libraries tab's title, the open folder's name, and its Back. */
+    renderLibraryHead() {
+      const folder = this.openLibraryFolder();
+      const title = document.getElementById('librariesTitle');
+      const back = document.getElementById('libraryBackBtn');
+      if (title) {
+        title.textContent = folder
+          ? folder.Name || t('sidebar.item.unknownTitle')
+          : t('sidebar.tab.libraries');
+      }
+      if (back) back.style.display = folder ? '' : 'none';
+    },
+
+    /**
      * The ticket for a page, marked as running like startLoad. A further
      * page keeps the list's ticket, so changing a filter while it loads still
      * drops its reply. The load settles before its page is rendered, since a
@@ -513,19 +754,32 @@ window.createSidebarMediaMethods = function createSidebarMediaMethods(debugLog, 
      * filter drops items from the display only: the paging still counts every
      * item the server sent, or the next page would start in the wrong place.
      * A page with nothing left to show loads the next one by itself.
+     *
+     * limit is how many items were asked for, given when the request excludes
+     * item types: Jellyfin 10.11.0 drops those after cutting the page, so a
+     * short or even empty page is not the last one, and the next page starts
+     * after all that were asked for.
      */
-    renderPage(container, response, { startIndex, button, emptyHtml, filter, render, loadMore }) {
+    renderPage(
+      container,
+      response,
+      { startIndex, button, limit = 0, emptyHtml, filter, render, loadMore }
+    ) {
       // The list this button belonged to was replaced meanwhile (a quiet
       // reload): its page would land after the wrong items.
       if (button && button.parentNode !== container) return;
       const data = response.data || {};
       const items = Array.isArray(data.Items) ? data.Items : [];
       if (button) button.remove();
-      const shown = startIndex + items.length;
+      const total = Number(data.TotalRecordCount);
+      let shown = startIndex + items.length;
+      if (limit && Number.isFinite(total)) {
+        shown = Math.max(shown, Math.min(startIndex + limit, total));
+      }
       this.loadedCounts = this.loadedCounts || {};
       this.loadedCounts[container.id] = shown;
 
-      if (items.length === 0) {
+      if (items.length === 0 && !limit) {
         if (startIndex === 0) container.innerHTML = emptyHtml;
         return;
       }
@@ -542,7 +796,6 @@ window.createSidebarMediaMethods = function createSidebarMediaMethods(debugLog, 
         container.innerHTML = '';
       }
 
-      const total = Number(data.TotalRecordCount);
       const hasMore = Number.isFinite(total) ? total > shown : items.length >= PAGE_SIZE;
       if (!hasMore) {
         if (visibleSoFar === 0) container.innerHTML = emptyHtml;
@@ -778,9 +1031,10 @@ window.createSidebarMediaMethods = function createSidebarMediaMethods(debugLog, 
     /**
      * Which of Watched ('played') and Favorite ('favorite') a card offers.
      * Watching a whole series or album at once is ambiguous, so only what
-     * plays by itself gets Watched.
+     * plays by itself gets Watched. A whole library gets neither.
      */
     userDataKinds(item) {
+      if (LIBRARY_TYPES.includes(item.Type)) return [];
       return ['Movie', 'Episode', 'Video'].includes(item.Type)
         ? ['played', 'favorite']
         : ['favorite'];
@@ -969,27 +1223,29 @@ window.createSidebarMediaMethods = function createSidebarMediaMethods(debugLog, 
      * A card in a row or a grid. Its art is one big button for the card's
      * main action; the small tools (Watched, Favorite, Open in Jellyfin)
      * sit on top of it. shape is the container's: 'poster', 'landscape' or
-     * 'square'. A wide card is something to go on with: its art plays and
-     * its name opens the page. A poster opens the item's page.
+     * 'square'. A wide card of a video plays from its art, and its name opens
+     * the page. Any other card opens the item's page or folder; a song, which
+     * has no page, plays.
      */
     createMediaItemElement(item, shape = 'poster') {
       const itemEl = document.createElement('div');
       itemEl.className = `media-item card card-${shape}`;
       if (this.userDataValue(item, 'played')) itemEl.classList.add('is-played');
+      if (shape === 'square' && item.Type === 'MusicArtist') itemEl.classList.add('card-round');
       itemEl.dataset.itemId = item.Id;
       itemEl.dataset.itemType = item.Type;
 
       const { title, subtitle } = this.cardText(item, shape);
-      const landscape = shape === 'landscape';
       const playable = PLAYABLE_TYPES.includes(item.Type);
+      const playsFromArt = shape === 'landscape' && playable && item.Type !== 'Audio';
       const imageUrl = this.getCardImageUrl(item, shape);
       const percent = item.UserData && item.UserData.PlayedPercentage;
-      const left = landscape ? this.timeLeft(item) : '';
+      const left = playsFromArt ? this.timeLeft(item) : '';
       const unplayed = item.UserData && item.UserData.UnplayedItemCount;
       const resumable = Boolean(item.UserData && item.UserData.PlaybackPositionTicks > 0);
       const verb = t(resumable ? 'sidebar.action.resume' : 'sidebar.action.play');
       // A wide card plays at once, so its name says what will play.
-      const mainLabel = landscape
+      const mainLabel = playsFromArt
         ? `${verb}: ${[title, subtitle].filter(Boolean).join(', ')}`
         : item.Type === 'Audio'
           ? `${t('sidebar.action.play')}: ${title}`
@@ -1013,17 +1269,17 @@ window.createSidebarMediaMethods = function createSidebarMediaMethods(debugLog, 
             : '';
       // On a wide card the art plays and the name opens the page: an
       // episode's series, or the movie's own.
-      const titleHtml = landscape
+      const titleHtml = playsFromArt
         ? `<button class="media-title card-link media-action-btn" data-action="page" title="${esc(title)}" aria-label="${esc(t('sidebar.action.details'))}: ${esc(title)}">${esc(title)}</button>`
         : `<div class="media-title" title="${esc(title)}">${esc(title)}</div>`;
 
       itemEl.innerHTML = `
         <div class="card-art${imageUrl ? '' : ' no-art'}">
           ${imageHtml}
-          <div class="card-fallback" aria-hidden="true">${esc(title)}</div>
+          <div class="card-fallback" aria-hidden="true">${opensAsFolder(item) ? icon('folder') : esc(title)}</div>
           <button class="card-main media-action-btn" data-action="select" aria-label="${esc(mainLabel)}"></button>
-          ${playable && !landscape ? `<button class="card-play media-action-btn" data-action="play" aria-label="${esc(t('sidebar.action.play'))}: ${esc(title)}">${icon('play')}</button>` : ''}
-          ${landscape ? `<span class="card-play-hint" aria-hidden="true">${icon('play')}</span>` : ''}
+          ${playable && !playsFromArt ? `<button class="card-play media-action-btn" data-action="play" aria-label="${esc(t('sidebar.action.play'))}: ${esc(title)}">${icon('play')}</button>` : ''}
+          ${playsFromArt ? `<span class="card-play-hint" aria-hidden="true">${icon('play')}</span>` : ''}
           ${badgeHtml}
           ${progressHtml}
           <div class="card-tools">
@@ -1039,7 +1295,7 @@ window.createSidebarMediaMethods = function createSidebarMediaMethods(debugLog, 
       `;
       this.bindUserDataToggles(itemEl, item);
 
-      const main = () => (landscape ? this.playMedia(item) : this.selectMediaItem(item));
+      const main = () => (playsFromArt ? this.playMedia(item) : this.selectMediaItem(item));
       itemEl.querySelectorAll('.media-action-btn').forEach((button) => {
         button.addEventListener('click', (e) => {
           e.stopPropagation();
@@ -1053,7 +1309,7 @@ window.createSidebarMediaMethods = function createSidebarMediaMethods(debugLog, 
 
       // The text under the art: on a wide card it opens the page like the
       // name does, elsewhere it does the same as the art.
-      itemEl.addEventListener('click', landscape ? () => this.openItemPage(item) : main);
+      itemEl.addEventListener('click', playsFromArt ? () => this.openItemPage(item) : main);
 
       return itemEl;
     },
@@ -1133,8 +1389,8 @@ window.createSidebarMediaMethods = function createSidebarMediaMethods(debugLog, 
     },
 
     /**
-     * Choose an item: a movie, series, album or artist opens its page;
-     * anything that plays by itself plays.
+     * Choose an item: a library or folder opens in the Libraries tab; a
+     * movie, series, album or artist opens its page; anything else plays.
      */
     selectMediaItem(item) {
       debugLog('selectMediaItem called', {
@@ -1145,7 +1401,9 @@ window.createSidebarMediaMethods = function createSidebarMediaMethods(debugLog, 
       // A search result still being looked up must not replace this choice.
       this.nextRequestId('searchItem');
 
-      if (['Series', 'Movie', 'Video', 'MusicAlbum', 'MusicArtist', 'BoxSet'].includes(item.Type)) {
+      if (opensAsFolder(item)) {
+        this.openFolder(item);
+      } else if ([...PAGE_TYPES, 'Movie', 'Video'].includes(item.Type)) {
         this.openDetail(item);
       } else {
         this.playMedia(item);
@@ -1541,6 +1799,9 @@ window.createSidebarMediaMethods = function createSidebarMediaMethods(debugLog, 
      * from "#!/" to "#/" and only redirects the old form as deprecated, while
      * 10.8 and older only know "#!/". The serverId tells the web client which
      * of its servers the item is on.
+     *
+     * The details page of a library or a plain folder lists nothing, so those
+     * open as a list, a route that lost its ".html" in 10.11.
      */
     buildJellyfinWebUrl(item) {
       const server = this.currentServer;
@@ -1548,11 +1809,14 @@ window.createSidebarMediaMethods = function createSidebarMediaMethods(debugLog, 
         .split('.')
         .map(Number);
       const modern = major > 10 || (major === 10 && minor >= 9);
-      const params = [`id=${encodeURIComponent(item.Id)}`];
+      const asList = opensAsFolder(item) && !WEB_DETAILS_FOLDERS.includes(item.Type);
+      const listRoute = major > 10 || (major === 10 && minor >= 11) ? 'list' : 'list.html';
+      const route = asList ? listRoute : 'details';
+      const params = [`${asList ? 'parentId' : 'id'}=${encodeURIComponent(item.Id)}`];
       if (server.jellyfinServerId) {
         params.push(`serverId=${encodeURIComponent(server.jellyfinServerId)}`);
       }
-      return `${server.url}/web/index.html#${modern ? '' : '!'}/details?${params.join('&')}`;
+      return `${server.url}/web/index.html#${modern ? '' : '!'}/${route}?${params.join('&')}`;
     },
 
     openInJellyfin(item) {

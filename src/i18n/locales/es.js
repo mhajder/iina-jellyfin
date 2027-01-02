@@ -153,6 +153,7 @@
   'sidebar.tab.movies': 'Películas',
   'sidebar.tab.series': 'Series',
   'sidebar.tab.music': 'Música',
+  'sidebar.tab.libraries': 'Bibliotecas',
   'sidebar.tab.search': 'Buscar',
 
   'sidebar.home.continueWatching': 'Seguir viendo',
@@ -192,6 +193,11 @@
   'sidebar.series.loading': 'Cargando series...',
   'sidebar.series.none': 'No se han encontrado series',
   'sidebar.series.failed': 'No se han podido cargar las series',
+  'sidebar.libraries.loading': 'Cargando bibliotecas...',
+  'sidebar.libraries.none': 'No se han encontrado bibliotecas',
+  'sidebar.libraries.failed': 'No se han podido cargar las bibliotecas',
+  'sidebar.libraries.folderEmpty': 'No hay nada que reproducir en esta carpeta',
+  'sidebar.libraries.folderFailed': 'No se ha podido abrir esta carpeta',
 
   'sidebar.music.loading': 'Cargando música...',
   'sidebar.music.failed': 'No se ha podido cargar la música',

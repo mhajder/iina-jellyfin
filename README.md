@@ -41,6 +41,7 @@ A comprehensive IINA plugin that provides Jellyfin media server integration, inc
 - **Responsive layout**: A left navigation column in the Jellyfin Browser window; a compact tab bar in the narrow player sidebar
 - **Music library browser**: Browse your music library by albums, artists, or songs with album artwork
 - **Album track listing**: View and play individual tracks from any album
+- **Libraries**: Browse every video and music library on your server by name, folder by folder, including home videos and mixed libraries
 - **Search functionality**: Search your Jellyfin library for specific content
 - **Advanced filtering & sorting**: Sort by name, date added, release date, or rating; filter by watch status, favorites, and genre
 - **Series episode selection**: A series page shows its next episode as a Play button, and seasons with episode thumbnails, progress and overviews
@@ -131,7 +132,7 @@ Once you have servers saved:
 
 #### Browsing and Playback
 
-1. Browse media in the tabs: Home (Continue Watching, Up Next, Recently Added), Movies, TV Series, Music, or Search
+1. Browse media in the tabs: Home (Continue Watching, Up Next, Recently Added), Movies, TV Series, Music, Libraries, or Search
 2. Click a Continue Watching or Up Next card to play it at once. Click a poster to open its page, then Play (or Resume). On a series page, Play starts the next episode and clicking an episode row plays that episode
 3. Use the player controls or keyboard shortcuts to control playback
 4. Your progress will automatically sync back to Jellyfin
@@ -151,6 +152,12 @@ The Music tab provides three views for browsing your music collection, chosen wi
 Click an album to view its track listing. From there you can play individual tracks or use "Play All" to start the album. Use the Filter/Sort button to sort by name, date, or rating, and filter by genre.
 
 Search also supports music content — use the "Albums" and "Songs" filter chips to find music across your library.
+
+##### Libraries
+
+The Libraries tab lists the libraries your account can see, by name: movies, series, music, music videos, collections, home videos and mixed libraries. Open one to browse its folders; Back, `Esc` or `Cmd+[` goes up one folder, and clicking the tab again returns to the list. A collection listed in the Movies or TV Series tab opens here too, and Back returns to that tab. Clicking the picture of a wide card plays the clip, and clicking its name opens its page.
+
+Book, playlist and Live TV libraries are not listed, and photos are left out.
 
 ##### Advanced Filtering & Sorting
 

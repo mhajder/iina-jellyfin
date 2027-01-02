@@ -152,6 +152,7 @@
   'sidebar.tab.movies': 'Filme',
   'sidebar.tab.series': 'Serien',
   'sidebar.tab.music': 'Musik',
+  'sidebar.tab.libraries': 'Mediatheken',
   'sidebar.tab.search': 'Suche',
 
   'sidebar.home.continueWatching': 'Weiterschauen',
@@ -191,6 +192,11 @@
   'sidebar.series.loading': 'Serien werden geladen …',
   'sidebar.series.none': 'Keine Serien gefunden',
   'sidebar.series.failed': 'Serien konnten nicht geladen werden',
+  'sidebar.libraries.loading': 'Mediatheken werden geladen …',
+  'sidebar.libraries.none': 'Keine Mediatheken gefunden',
+  'sidebar.libraries.failed': 'Mediatheken konnten nicht geladen werden',
+  'sidebar.libraries.folderEmpty': 'In diesem Ordner gibt es nichts abzuspielen',
+  'sidebar.libraries.folderFailed': 'Dieser Ordner konnte nicht geöffnet werden',
 
   'sidebar.music.loading': 'Musik wird geladen …',
   'sidebar.music.failed': 'Musik konnte nicht geladen werden',

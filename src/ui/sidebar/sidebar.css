@@ -897,6 +897,25 @@ body.auto-connecting .login-section {
   letter-spacing: -0.02em;
 }
 
+/* Libraries: Back beside the open folder's name, which can be long */
+.library-head {
+  justify-content: flex-start;
+}
+
+.library-head .back-button {
+  flex: none;
+  background: rgba(255, 255, 255, 0.07);
+}
+
+.library-head .back-button:hover {
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.library-head .view-title {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 /* Music's Albums / Artists / Songs: where to browse, so always in view */
 .view-switch {
   display: inline-flex;
@@ -1075,6 +1094,10 @@ body.auto-connecting .login-section {
   grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
 }
 
+.media-grid[data-shape='landscape'] {
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+}
+
 /* Songs are a list, not a grid */
 .media-grid[data-view='song'] {
   display: flex;
@@ -1156,6 +1179,13 @@ body.auto-connecting .login-section {
 
 .card-art.no-art .card-fallback {
   display: grid;
+}
+
+/* A folder's name is under its card: without artwork it shows an icon */
+.card-fallback .icon {
+  width: 40px;
+  height: 40px;
+  opacity: 0.6;
 }
 
 .card-main {
@@ -2486,6 +2516,10 @@ body.auto-connecting .login-section {
     grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
   }
 
+  .media-grid[data-shape='landscape'] {
+    grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  }
+
   .card-tools .icon-button {
     width: 26px;
     height: 26px;
@@ -2698,6 +2732,19 @@ body.auto-connecting .login-section {
   .card-landscape .media-subtitle,
   .card-landscape .media-meta {
     font-size: 11.5px;
+  }
+
+  /* In a folder's grid the name is under the art, and the play mark tells a
+     clip from a folder */
+  .media-grid > .card-landscape .card-text {
+    padding-top: 7px;
+  }
+
+  .media-grid > .card-landscape .card-play-hint {
+    right: 6px;
+    bottom: 6px;
+    margin: 0;
+    opacity: 0.9;
   }
 
   /* Recently Added: a grid of three across, two lines at a time */
